@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+ingest-log-*.json
+library/_trash/
+.DS_Store
+# The GIF library is yours and stays local (most GIFs are other artists' work).
+# Only the README and the original sample GIFs are in git.
+library/*
+!library/README.md
+!library/samples/
