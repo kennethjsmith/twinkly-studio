@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+Govee Curtain Lights (H70B1): set `govee_ip` and GIFs can be sent to the curtain as 20 color bars, one per strand
+(that is all the curtain accepts over the network). New Mood lights button: a slow, warm, dim drift on the curtain,
+and any lamps listed in `mood_lamps` turn red at 30%. The curtain is streamed live, so it plays while the app runs.
+
 ## 0.1.2
 Ready to share: the panels' address is no longer built in. Set it once in the app's Configuration tab
 (an existing install keeps the address it has). Run on a Mac, the app now answers only that Mac.

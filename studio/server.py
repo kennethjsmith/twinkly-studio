@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 from PIL import Image, ImageEnhance
 
+from . import govee as G
 from . import library_tools as L
 from . import twinkly as T
 
@@ -25,15 +26,20 @@ SEED = os.environ.get("STUDIO_SEED", "")
 MAX_UPLOAD = 20 * 1024 * 1024
 
 
-def twinkly_ip():
+def option(key, env, default=""):
+    """A setting from the Home Assistant Configuration tab, else from the environment."""
     try:
         with open("/data/options.json") as f:
-            ip = json.load(f).get("twinkly_ip")
-            if ip:
-                return ip
+            v = json.load(f).get(key)
+            if v:
+                return v
     except (OSError, ValueError):
         pass
-    return os.environ.get("TWINKLY_IP", T.IP)
+    return os.environ.get(env, default)
+
+
+def twinkly_ip():
+    return option("twinkly_ip", "TWINKLY_IP", T.IP)
 
 
 class Device:
@@ -50,6 +56,8 @@ class Device:
 
 
 DEVICE = None
+CURTAIN = None            # G.Streamer for the Govee curtain, or None when govee_ip isn't set
+MOOD_LAMPS = []           # Govee lamps/bulbs that turn red with Mood lights
 INFO_CACHE = {}
 
 
@@ -99,7 +107,8 @@ def seed_library():
 
 def status():
     st = T.load_state()
-    out = {"online": False, "now": st.get("now"), "ip": DEVICE.ip}
+    out = {"online": False, "now": st.get("now"), "ip": DEVICE.ip,
+           "govee": {"ip": CURTAIN.dev.ip, "playing": CURTAIN.label} if CURTAIN else None}
     try:
         def q(t):
             return {"mode": t._call("/led/mode"), "bright": t._call("/led/out/brightness")}
@@ -135,6 +144,49 @@ def play(body):
         T.save_state(st)
         return {"ok": True, "frames": len(seq), "fps": fps}
     return DEVICE.run(go)
+
+
+def need_curtain():
+    if not CURTAIN:
+        raise ValueError("no curtain address: set GOVEE_IP (Mac) or govee_ip in the app's Configuration tab")
+    return CURTAIN
+
+
+def govee_play(body):
+    """Stream a GIF to the Govee curtain as 20 color bars (one per strand)."""
+    c = need_curtain()
+    full = safe_path(body["id"])
+    speed = max(0.1, min(5.0, float(body.get("speed", 1.0))))
+    gamma = max(1.0, min(3.5, float(body.get("gamma", 2.2))))
+    sat = max(0.0, min(3.0, float(body.get("saturation", 1.0))))
+    seq, fps = T.to_constant_rate(T.load_gif(full, "stretch"), speed)
+    if sat != 1.0:
+        seq = [ImageEnhance.Color(i).enhance(sat) for i in seq]
+    src, fps = G.gif_source(seq, fps, gamma)
+    c.dev.power(True)
+    c.play(src, fps, os.path.splitext(os.path.basename(full))[0][:40])
+    return {"ok": True, "fps": fps}
+
+
+def mood(body):
+    """Mood lights: warm slow drift on the curtain, the mood lamps red at 30%."""
+    on = bool(body.get("on", True))
+    if CURTAIN:
+        if on:
+            CURTAIN.dev.power(True)
+            CURTAIN.dev.brightness(G.MOOD_BRIGHTNESS)
+            CURTAIN.play(G.mood_source, 10, "Mood lights")
+        else:
+            CURTAIN.stop()
+            CURTAIN.dev.power(False)
+    for ip in MOOD_LAMPS:
+        if on:
+            G.mood_lamp(ip)
+        else:
+            G.Govee(ip).power(False)
+    if not CURTAIN and not MOOD_LAMPS:
+        raise ValueError("nothing to light: set govee_ip and/or mood_lamps")
+    return {"ok": True}
 
 
 PREVIEW_CACHE = {}
@@ -255,6 +307,19 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw or b"{}")
             if path == "/api/play":
                 return self._send(200, play(body))
+            if path == "/api/govee/play":
+                return self._send(200, govee_play(body))
+            if path == "/api/mood":
+                return self._send(200, mood(body))
+            if path == "/api/govee/power":
+                c = need_curtain()
+                if not body.get("on"):
+                    c.stop()
+                c.dev.power(bool(body.get("on")))
+                return self._send(200, {"ok": True})
+            if path == "/api/govee/brightness":
+                need_curtain().dev.brightness(int(body["value"]))
+                return self._send(200, {"ok": True})
             if path == "/api/power":
                 DEVICE.run(lambda t: t.set_mode("movie" if body.get("on") else "off"))
                 return self._send(200, {"ok": True})
@@ -272,12 +337,16 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global DEVICE
+    global DEVICE, CURTAIN, MOOD_LAMPS
     DEVICE = Device(twinkly_ip())
+    gip = option("govee_ip", "GOVEE_IP")
+    CURTAIN = G.Streamer(gip) if gip else None
+    MOOD_LAMPS = [x.strip() for x in option("mood_lamps", "MOOD_LAMPS").replace(";", ",").split(",") if x.strip()]
     seed_library()
     host = os.environ.get("STUDIO_HOST", "127.0.0.1")       # Home Assistant's image sets 0.0.0.0 for ingress
     port = int(os.environ.get("STUDIO_PORT", "8099"))
-    print("Twinkly Studio: panels at %s, library %s, listening on %s:%d" % (DEVICE.ip or "(not set)", L.LIB, host, port), flush=True)
+    print("Twinkly Studio: panels at %s, curtain at %s, mood lamps %s, library %s, listening on %s:%d"
+          % (DEVICE.ip or "(not set)", gip or "(not set)", ", ".join(MOOD_LAMPS) or "(none)", L.LIB, host, port), flush=True)
     if not DEVICE.ip:
         print("warning: " + T.NO_IP, flush=True)
     ThreadingHTTPServer((host, port), Handler).serve_forever()

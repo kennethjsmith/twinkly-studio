@@ -12,6 +12,15 @@ with a web page for your GIF library, power, brightness, speed and color.
 Not affiliated with Twinkly or Ledworks. It uses the panels' unofficial local API (documented by the
 [xled](https://github.com/scrool/xled) project), which a firmware update could change.
 
+## Govee curtain and Mood lights (optional)
+Set `GOVEE_IP` (Mac) or `govee_ip` (Home Assistant) to a Govee Curtain Lights V1 (H70B1) with **LAN Control** turned
+on in the Govee app. A **Send to** menu then lets a tapped GIF go to the curtain. Over the network the curtain takes
+only 20 colors, one per strand, so GIFs play as 20 vertical color bars: good for color washes, not pixel art.
+Frames are streamed live, so the curtain plays only while this app is running.
+
+**Mood lights** starts a slow, warm, dim drift on the curtain and turns the Govee lamps listed in `MOOD_LAMPS` /
+`mood_lamps` (comma-separated addresses, LAN Control on) red at 30%.
+
 ## What you need
 - Twinkly Squares set up as one 32x32 layout in the Twinkly app (the app maps LEDs from the panels' own
   layout, so any arrangement of the squares works as long as the whole is 32x32).
