@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.1
+Other websites can no longer make Studio do things. There is no login, and a page on any site can make your browser
+send requests to an address on your network, so a request that changes something (play, power, brightness, add or
+remove a GIF) is now answered only from Studio's own page or from a program such as the Lights app, not from another
+site's page. Run on a computer rather than in Home Assistant, Studio also answers only when asked by that computer's
+own address or local name (set `STUDIO_HOSTNAMES` for any other name you reach it by).
+The curtain's address is no longer built in: `govee_ips` starts empty. A saved setting is kept; if the Curtain tab is
+missing after updating, enter the curtain's address under Configuration → `govee_ips` and restart.
+
 ## 0.7.0
 Patterns for lights in a line. The Dots and the curtain get eight patterns made for them (Pulse, Wave, Flow, Comet,
 Sparkle, Candle, Breathe, Glow) in eight palettes (Ruby, Champagne, Ember, Sunset, Ocean, Forest, Ice, Rainbow), with

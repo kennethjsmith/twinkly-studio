@@ -1,5 +1,5 @@
 name: Twinkly Studio
-version: "0.7.0"
+version: "0.7.1"
 slug: twinkly-studio
 description: Play pixel-art GIFs on Twinkly lights and Govee curtains, a tab for each light (self-hosted, local only)
 arch:
@@ -19,7 +19,7 @@ map:
     read_only: false  # the GIF library lives in share/twinkly-studio/library so you can also drop files in over Samba
 options:
   twinkly_ips: ""     # Twinkly lights are found by themselves; list one here only if it isn't (comma separated)
-  govee_ips: "192.168.1.60"   # Govee Curtain Lights (H70B1) addresses, comma separated; turn on LAN Control in the Govee app
+  govee_ips: ""       # Govee Curtain Lights (H70B1) addresses, comma separated (like 192.0.2.60); turn on LAN Control in the Govee app
 schema:
   twinkly_ips: str?
   govee_ips: str?

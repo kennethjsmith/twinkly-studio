@@ -38,7 +38,12 @@ interface; if a light doesn't appear, give the address of any one Twinkly light 
 `TWINKLY_IPS=192.168.1.50 .venv/bin/python -m studio.server`. Curtains: `GOVEE_IPS=192.168.1.60`.
 
 Studio answers only on this computer; set `STUDIO_HOST=0.0.0.0` to open it to your network (there's no login, so
-only on a network you trust).
+only on a network you trust: anyone on it, and any other account on this computer, can use it). Other websites
+can't: requests that change something are taken only from Studio's own page or from a program, and Studio must be
+asked by an address, `localhost` or a local name (`something.local`); list any other name you use in
+`STUDIO_HOSTNAMES`, comma separated.
+
+Tests: `.venv/bin/python -m unittest`
 
 Command line, one light, no web page:
 ```sh

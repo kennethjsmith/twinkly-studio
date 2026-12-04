@@ -168,7 +168,7 @@ const DEFAULTS = { speed: 1, saturation: 1, gamma: 2.2, fit: "contain" };
 
 function toast(msg, ms = 2400) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), ms); }
 async function api(path, body, opts = {}) {
-  const r = await fetch(path, body === undefined ? {} : { method: "POST", body: opts.raw ? body : JSON.stringify(body) });
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "X-Twinkly-Studio": "1" }, body: opts.raw ? body : JSON.stringify(body) });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j;
 }
 const dev = () => DEVS.find(d => d.id === SEL);
