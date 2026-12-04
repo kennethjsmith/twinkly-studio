@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.7.0
+Patterns for lights in a line. The Dots and the curtain get eight patterns made for them (Pulse, Wave, Flow, Comet,
+Sparkle, Candle, Breathe, Glow) in eight palettes (Ruby, Champagne, Ember, Sunset, Ocean, Forest, Ice, Rainbow), with
+a live preview; speed, color boost and gamma apply. GIFs are tucked away on those tabs (Show GIFs too), since a
+picture has little to say on a line. Playing on the curtain now asks the Lights app to stop its Mood drift first:
+two programs streaming at once made the curtain strobe between them.
+
+## 0.6.1
+The curtain's tab is back: 0.6.0 renamed its setting to `govee_ips`, so an install that had `govee_ip` lost it.
+The old setting is read again and the curtain's address is the default. The tab is called Curtain, with a Govee badge.
+Lights that haven't been mapped (the Dots) are drawn the way the Twinkly app draws them: a band of bars across the
+middle, one per light, instead of a zigzag of dots.
+
+## 0.6.0
+A tab for every light. Twinkly lights are found by themselves and named as in the Twinkly app, so new ones appear
+without any setup; Govee curtains are listed in `govee_ips`. Each tab has the light's own preview (pixels for the
+Squares, dots where they hang for mapped lights, the string for unmapped ones, bars for a curtain), its power
+switch, brightness and the settings its GIF was sent with. Tap a GIF to play it on the selected light. The Send to
+menu and the separate off buttons are gone. `twinkly_ip`, `dots_ip` and `govee_ip` are replaced by `twinkly_ips`
+(only for a light that isn't found) and `govee_ips`. New sample: Ember, a warm plasma with drifting dark gaps.
+The app now shares Home Assistant's network (to find the lights) and answers only Home Assistant's sidebar.
+
 ## 0.5.0
 Twinkly Dots: set `dots_ip` and GIFs can be sent to the Dots. Each dot shows the GIF's color where it hangs, from the
 map made with the Twinkly app's camera; unmapped, the GIF plays as stripes along the string. The movie is stored on

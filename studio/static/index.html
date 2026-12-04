@@ -4,51 +4,85 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twinkly Studio</title>
+<link rel="icon" href="data:,">
 <style>
   :root {
     --bg: #f4f2ef; --panel: #ffffff; --ink: #1d1b19; --muted: #6d675f; --line: #e1ddd7;
-    --accent: #5b4bdb; --accent-ink: #ffffff; --stage: #0d0d10; --ok: #1f8a4c; --warn: #b4531a;
+    --accent: #5b4bdb; --accent-ink: #ffffff; --stage: #0d0d10; --idle: #2a2a31; --ok: #1f8a4c; --warn: #b4531a; --note: #f6f1e7;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #141316; --panel: #1e1c21; --ink: #f1eee9; --muted: #a39d94; --line: #34313a;
-      --accent: #8b7dff; --accent-ink: #0f0d17; --stage: #050506; --ok: #5fd08b; --warn: #f0a070;
+      --accent: #8b7dff; --accent-ink: #0f0d17; --stage: #050506; --idle: #24232a; --ok: #5fd08b; --warn: #f0a070; --note: #26232b;
     }
   }
   :root[data-theme="dark"] {
     --bg: #141316; --panel: #1e1c21; --ink: #f1eee9; --muted: #a39d94; --line: #34313a;
-    --accent: #8b7dff; --accent-ink: #0f0d17; --stage: #050506; --ok: #5fd08b; --warn: #f0a070;
+    --accent: #8b7dff; --accent-ink: #0f0d17; --stage: #050506; --idle: #24232a; --ok: #5fd08b; --warn: #f0a070; --note: #26232b;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--bg); color: var(--ink);
     font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   .wrap { max-width: 1100px; margin: 0 auto; padding: 16px; }
   h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
-  .top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
-  .top .grow { flex: 1; }
-  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; margin-right: 6px; }
-  .dot.on { background: var(--ok); } .dot.off { background: var(--warn); }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
-  .now { display: grid; grid-template-columns: 128px 1fr; gap: 14px; align-items: center; margin-bottom: 14px; }
-  .stage { width: 128px; height: 128px; background: var(--stage); border-radius: 8px; overflow: hidden; display: grid; place-items: center; }
-  .stage img, .stage canvas { width: 100%; height: 100%; image-rendering: pixelated; display: block; }
-  .stage span { color: #777; font-size: 12px; }
-  .now h2 { margin: 0 0 2px; font-size: 17px; } .now p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
-  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 18px; }
-  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-  label b { color: var(--ink); font-weight: 600; float: right; }
-  input[type=range] { width: 100%; accent-color: var(--accent); }
-  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  h2 { font-size: 18px; margin: 0; letter-spacing: -0.01em; }
+  .top { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .grow { flex: 1; }
+  .muted { color: var(--muted); }
   button, .btn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px;
     padding: 7px 12px; cursor: pointer; }
   button:hover, .btn:hover { border-color: var(--accent); }
-  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
-  button.small { padding: 3px 8px; font-size: 12px; }
-  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 16px 0 10px; }
+  button:focus-visible, .btn:focus-within, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.small, .btn.small { padding: 4px 10px; font-size: 13px; }
+  button:disabled { opacity: .5; cursor: default; }
+
+  /* one tab per light; the selected tab joins the panel below it */
+  .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: none; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; text-align: left; min-width: 140px; max-width: 240px;
+    border-radius: 10px 10px 0 0; border: 1px solid transparent; border-bottom: 0; background: transparent; padding: 9px 14px 10px; }
+  .tab:hover { border-color: transparent; background: color-mix(in srgb, var(--panel) 55%, transparent); }
+  .tab[aria-selected=true] { background: var(--panel); border-color: var(--line); position: relative; }
+  .tab[aria-selected=true]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--panel); }
+  .tab .tn { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tab .brand { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; margin-left: 4px; vertical-align: 1px; }
+  .tab .ts { grid-column: 2; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; }
+  .dot.on { background: var(--ok); } .dot.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); } .dot.gone { background: var(--warn); }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .tabs + .panel { border-top-left-radius: 0; }
+  .head { display: grid; grid-template-columns: 168px 1fr; gap: 18px; align-items: start; }
+  .stage { width: 168px; height: 168px; background: var(--stage); border-radius: 10px; overflow: hidden; }
+  .stage canvas { width: 100%; height: 100%; display: block; }
+  .title { display: flex; align-items: center; gap: 12px; }
+  .title h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .detail { margin: 2px 0 10px; font-size: 13px; }
+  .now { margin: 0 0 10px; }
+  .note { margin: 14px 0 0; padding: 8px 11px; border-radius: 8px; background: var(--note); font-size: 13px; color: var(--muted); }
+  .switch { position: relative; width: 46px; height: 26px; border-radius: 13px; border: 1px solid var(--line); background: var(--bg); padding: 0; flex: none; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--muted); transition: left .15s; }
+  .switch[aria-checked=true] { background: var(--accent); border-color: var(--accent); }
+  .switch[aria-checked=true]::after { left: 22px; background: var(--accent-ink); }
+
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 22px; margin-top: 16px;
+    padding-top: 14px; border-top: 1px solid var(--line); }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  label b { color: var(--ink); font-weight: 600; float: right; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 12px; }
+  .off .controls, .gone .controls { opacity: .55; }
+
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 22px 0 6px; }
   .bar input[type=search] { flex: 1; min-width: 160px; font: inherit; padding: 7px 10px; border: 1px solid var(--line);
     border-radius: 8px; background: var(--panel); color: var(--ink); }
-  .chip { padding: 5px 11px; border-radius: 999px; font-size: 13px; }
+  .chip { padding: 5px 11px; border-radius: 999px; font-size: 13px; text-transform: capitalize; }
+  .chiprow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip .sw { display: inline-block; width: 34px; height: 10px; border-radius: 5px; margin-right: 6px; vertical-align: 0; }
+  body.nogifs .bar, body.nogifs #hint, body.nogifs #lib { display: none; }
   .chip.sel { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .hint { font-size: 13px; color: var(--muted); margin: 0 0 4px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
   .card { background: var(--panel); border: 2px solid var(--line); border-radius: 10px; padding: 6px; cursor: pointer; text-align: left; }
   .card:hover { border-color: var(--accent); }
@@ -61,9 +95,10 @@
   #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: var(--ink); color: var(--bg);
     padding: 9px 16px; border-radius: 10px; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: 90vw; }
   #toast.show { opacity: 1; }
-  details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 10px; }
-  select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
-  @media (max-width: 520px) { .now { grid-template-columns: 96px 1fr; } .stage { width: 96px; height: 96px; } }
+  @media (max-width: 560px) {
+    .head { grid-template-columns: 112px 1fr; gap: 12px; } .stage { width: 112px; height: 112px; }
+    .tab { min-width: 0; padding: 8px 12px; }
+  }
 </style>
 </head>
 <body>
@@ -71,150 +106,300 @@
   <div class="top">
     <h1>Twinkly Studio</h1>
     <span class="grow"></span>
-    <span id="conn" class="muted"><span class="dot"></span>checking…</span>
+    <button id="scan" class="small" title="Look for Twinkly lights on the network again">Find lights</button>
   </div>
 
-  <div class="panel now">
-    <div class="stage" id="stage"><span>nothing yet</span></div>
-    <div>
-      <h2 id="nowName">—</h2>
-      <p id="nowMeta">&nbsp;</p>
-      <div class="btns">
-        <button id="power" class="primary">Turn off</button>
-        <button id="dotsPower" hidden>Dots off</button>
-        <button id="curtainOff" hidden>Curtain off</button>
-        <select id="target" hidden title="Where a tapped GIF goes"><option value="twinkly">Send to: Twinkly panels</option></select>
+  <div id="tabs" class="tabs" role="tablist" aria-label="Lights"></div>
+  <section id="device" class="panel" role="tabpanel" hidden>
+    <div class="head">
+      <div class="stage"><canvas id="stage" width="336" height="336" aria-label="Preview of what these lights show"></canvas></div>
+      <div>
+        <div class="title"><h2 id="devName"></h2><button id="power" class="switch" role="switch" aria-checked="false" aria-label="Power"></button></div>
+        <div id="devDetail" class="detail muted"></div>
+        <p id="devNow" class="now"></p>
       </div>
     </div>
-  </div>
-
-  <div class="panel">
-    <div class="row">
-      <div><label>Brightness <b id="vBright">–</b></label><input id="bright" type="range" min="5" max="100" step="5" value="100"></div>
-      <div><label>Speed <b id="vSpeed">1.0×</b></label><input id="speed" type="range" min="0.25" max="3" step="0.25" value="1"></div>
-      <div><label>Color boost <b id="vSat">1.0</b></label><input id="sat" type="range" min="0.5" max="2" step="0.1" value="1"></div>
+    <p id="devNote" class="note" hidden></p>
+    <div class="controls">
+      <div><label for="bright">Brightness <b id="vBright">–</b></label><input id="bright" type="range" min="5" max="100" step="5" value="100"></div>
+      <div><label for="speed">Speed <b id="vSpeed">1×</b></label><input id="speed" type="range" min="0.25" max="3" step="0.25" value="1"></div>
+      <div><label for="sat">Color boost <b id="vSat">1.0</b></label><input id="sat" type="range" min="0.5" max="2" step="0.1" value="1"></div>
     </div>
     <details>
       <summary>More</summary>
-      <div class="row" style="margin-top:10px">
-        <div><label>Gamma (LED contrast) <b id="vGamma">2.2</b></label><input id="gamma" type="range" min="1.4" max="3" step="0.1" value="2.2"></div>
-        <div><label>Fit</label><select id="fit"><option value="contain">Keep proportions</option><option value="stretch">Stretch to fill</option></select></div>
+      <div class="controls" style="border:0; padding-top:4px">
+        <div><label for="gamma">Gamma (LED contrast) <b id="vGamma">2.2</b></label><input id="gamma" type="range" min="1.4" max="3" step="0.1" value="2.2"></div>
+        <div id="fitBox"><label for="fit">Fit</label><select id="fit"><option value="contain">Keep proportions</option><option value="stretch">Stretch to fill</option></select></div>
       </div>
     </details>
-  </div>
+  </section>
+  <section id="empty" class="panel" hidden>
+    <h2>No lights found yet</h2>
+    <p class="muted">Twinkly lights on this network are found by themselves: plug them in, set them up in the Twinkly app, then
+      <b>Find lights</b>. If one still doesn't appear, add its address to <code>twinkly_ips</code> in the app's Configuration tab.
+      Govee Curtain Lights go in <code>govee_ips</code>, with LAN Control turned on in the Govee app.</p>
+  </section>
+
+  <section id="patterns" class="panel" hidden style="margin-top:14px">
+    <h2 style="margin:0 0 4px">Patterns</h2>
+    <p class="muted" style="margin:0 0 10px">Made for lights in a line. Pick how it moves, then its colors. Speed, color boost and gamma apply.</p>
+    <div id="patList" class="chiprow" role="group" aria-label="Pattern"></div>
+    <div id="palList" class="chiprow" role="group" aria-label="Colors"></div>
+    <p style="margin:12px 0 0"><button id="gifToggle" class="small"></button></p>
+  </section>
 
   <div class="bar">
-    <input id="q" type="search" placeholder="Search GIFs…">
+    <input id="q" type="search" placeholder="Search GIFs…" aria-label="Search GIFs">
     <button id="chips-all" class="chip sel">All</button>
     <span id="chips"></span>
     <label class="btn small" style="margin:0">Add GIF<input id="file" type="file" accept="image/gif" multiple hidden></label>
   </div>
+  <p id="hint" class="hint"></p>
   <div id="lib"></div>
 </div>
-<div id="toast"></div>
+<div id="toast" role="status"></div>
 
 <script>
 const $ = s => document.querySelector(s);
-let LIB = [], cat = "all", now = null, power = true, dots = null;
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const enc = id => id.split("/").map(encodeURIComponent).join("/");
-function toast(msg, ms = 2200) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), ms); }
+let LIB = [], cat = "all", DEVS = [], SEL = localStorage.getItem("studio.device") || "";
+const DEFAULTS = { speed: 1, saturation: 1, gamma: 2.2, fit: "contain" };
+
+function toast(msg, ms = 2400) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), ms); }
 async function api(path, body, opts = {}) {
   const r = await fetch(path, body === undefined ? {} : { method: "POST", body: opts.raw ? body : JSON.stringify(body) });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j;
 }
+const dev = () => DEVS.find(d => d.id === SEL);
 const settings = () => ({ speed: +$("#speed").value, gamma: +$("#gamma").value, saturation: +$("#sat").value, fit: $("#fit").value });
 
-async function play(id, name) {
-  toast("Sending " + name + "…", 6000);
-  const to = $("#target").value, where = { twinkly: "", dots: " on the Dots", govee: " on the curtain" }[to];
-  try { await api({ twinkly: "api/play", dots: "api/dots/play", govee: "api/govee/play" }[to], { id, ...settings() }); toast("Playing " + name + where); await refresh(); }
-  catch (e) { toast("Couldn't send: " + e.message, 5000); }
+/* ---- what a device is doing, in words ---- */
+function shapeWords(d) {
+  if (d.kind === "curtain") return `${d.leds} strands · ${d.ip}`;
+  return `${d.leds} LEDs · ${{ grid: "32 × 32 grid", map: "mapped", line: "not mapped yet" }[d.shape]} · ${d.ip}`;
+}
+function tabWords(d) {                               /* short, for the tab */
+  if (d.online === false) return "Not answering";
+  if (d.on === false) return "Off";
+  if (d.kind === "curtain") return d.playing || "Idle";
+  return d.mine ? d.now.name : d.playing || "On";
+}
+function nowWords(d, html) {
+  const b = s => html ? `<b>${esc(s)}</b>` : s;
+  if (d.online === false) return "Not answering";
+  if (d.on === false) return "Off";
+  if (d.kind === "curtain") return d.playing ? "Playing " + b(d.playing) : "Not playing anything from here";
+  if (d.mine) return "Playing " + b(d.now.name);
+  if (d.playing) return (d.movie ? `Showing “${b(d.playing)}” from the Twinkly app` : "Showing " + d.playing) + ". Studio can't see or adjust what it didn't send: pick something below and the sliders apply to it.";
+  return "On";
+}
+const NOTES = {
+  line: "These lights are a line, first light on the left, so they play patterns rather than pictures. What plays is stored on the lights and keeps going without Studio.",
+  bars: "Govee curtains take 20 colors over the network, one per strand, so they play patterns across the strands, and only while Studio is running.",
+};
+const showsMine = d => d && d.now && (d.kind === "curtain" ? d.playing === d.now.name : d.mine) && d.on !== false && d.online !== false;
+
+/* ---- tabs and the device panel ---- */
+function renderTabs() {
+  const focused = document.activeElement && document.activeElement.closest && document.activeElement.closest("#tabs");
+  $("#tabs").innerHTML = DEVS.map(d => {
+    const state = d.online === false ? "gone" : d.on ? "on" : d.on === false ? "off" : "";
+    return `<button class="tab" role="tab" id="tab-${esc(d.id)}" aria-controls="device" aria-selected="${d.id === SEL}" tabindex="${d.id === SEL ? 0 : -1}" data-id="${esc(d.id)}">
+      <span class="dot ${state}"></span><span class="tn">${esc(d.name)}${d.kind === "curtain" ? ' <span class="brand">Govee</span>' : ""}</span><span class="ts">${esc(tabWords(d))}</span></button>`;
+  }).join("");
+  if (focused) document.getElementById("tab-" + SEL)?.focus();          // keep the keyboard where it was
+}
+function renderDevice(loadSettings) {
+  const d = dev();
+  $("#device").hidden = !d; $("#empty").hidden = DEVS.length > 0;
+  $("#hint").innerHTML = d ? `Tap a GIF to play it on <b>${esc(d.name)}</b>` : "";
+  renderPatterns(d);
+  if (!d) return;
+  $("#device").setAttribute("aria-labelledby", "tab-" + d.id);
+  $("#device").className = "panel" + (d.online === false ? " gone" : d.on === false ? " off" : "");
+  $("#devName").textContent = d.name;
+  $("#devDetail").textContent = shapeWords(d);
+  $("#devNow").innerHTML = d.online === false ? `Not answering at ${esc(d.ip)}. Is it plugged in and on the network?` : nowWords(d, true);
+  $("#devNote").hidden = !NOTES[d.shape]; $("#devNote").textContent = NOTES[d.shape] || "";
+  $("#power").setAttribute("aria-checked", !!d.on); $("#power").disabled = d.online === false;
+  $("#power").setAttribute("aria-label", d.name + " power");
+  $("#fitBox").hidden = d.shape !== "grid";
+  if (document.activeElement !== $("#bright")) {
+    $("#bright").value = d.brightness ?? 100; $("#vBright").textContent = d.brightness != null ? d.brightness + "%" : "–";
+  }
+  if (loadSettings) {
+    const s = Object.assign({}, DEFAULTS, d.now || {});
+    $("#speed").value = s.speed; $("#sat").value = s.saturation; $("#gamma").value = s.gamma; $("#fit").value = s.fit;
+    labels();
+  }
+  ensurePreview();
+}
+function render(loadSettings) { renderTabs(); renderDevice(loadSettings); renderLib(); }
+function select(id) {
+  if (id === SEL) return; SEL = id; localStorage.setItem("studio.device", id); render(true);
 }
 
+async function refresh(loadSettings) {
+  const j = await api("api/devices");
+  DEVS = j.devices;
+  if (!dev() && DEVS.length) { SEL = DEVS[0].id; loadSettings = true; }
+  if (document.activeElement && document.activeElement.type === "range") { renderTabs(); return; }   // not under a finger
+  render(loadSettings);
+}
+
+/* ---- the preview: what the selected lights show, drawn in their own shape ---- */
+const C = $("#stage"), X = C.getContext("2d"), SIZE = C.width;
+let P = { key: "" }, raf = 0, pvT = 0;
+function layout(d) {
+  const n = d.leds, pad = 18, span = SIZE - 2 * pad;
+  if (d.shape === "map" && d.spots) {
+    const r = Math.max(3, Math.min(12, span / Math.sqrt(n) / 2.6));
+    return { r, pts: d.spots.map(([u, v]) => [pad + u * span, pad + v * span]) };
+  }
+  return null;
+}
+function draw(colorAt) {
+  const d = dev(); if (!d) return;
+  X.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--stage"); X.fillRect(0, 0, SIZE, SIZE);
+  const idle = getComputedStyle(document.documentElement).getPropertyValue("--idle");
+  if (d.shape === "line") {                          // an unmapped string, as the Twinkly app draws it: a band of
+    const n = d.leds, w = SIZE / n, h = SIZE / 5;    // bars across the middle, one per light, first light on the left
+    for (let i = 0; i < n; i++) { X.fillStyle = colorAt ? colorAt(i) : idle; X.fillRect(i * w + 0.5, (SIZE - h) / 2, w - 1, h); }
+    return;
+  }
+  if (d.shape === "bars") {
+    const n = d.leds, w = SIZE / n;
+    for (let i = 0; i < n; i++) { X.fillStyle = colorAt ? colorAt(i) : idle; X.fillRect(i * w + 1.5, 10, w - 3, SIZE - 20); }
+    return;
+  }
+  const g = layout(d);
+  if (!g) {                                          // the panel grid
+    if (colorAt) return colorAt(-1);
+    X.fillStyle = idle; for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) X.fillRect(x * SIZE / 32 + 1, y * SIZE / 32 + 1, SIZE / 32 - 2, SIZE / 32 - 2);
+    return;
+  }
+  g.pts.forEach(([x, y], i) => { X.fillStyle = colorAt ? colorAt(i) : idle; X.beginPath(); X.arc(x, y, g.r, 0, 7); X.fill(); });
+}
+function tick(ts) {
+  const i = Math.floor((ts - P.t0) * P.fps / 1000) % P.n;
+  if (P.h > 1) draw(() => { X.imageSmoothingEnabled = false; X.drawImage(P.img, (i % P.cols) * P.w, Math.floor(i / P.cols) * P.h, P.w, P.h, 0, 0, SIZE, SIZE); });
+  else draw(j => { const k = (i * P.w + j) * 4; return `rgb(${P.px[k]},${P.px[k + 1]},${P.px[k + 2]})`; });
+  raf = requestAnimationFrame(tick);
+}
+function stopPreview() { cancelAnimationFrame(raf); P = { key: "" }; draw(null); }
+async function ensurePreview(force) {
+  const d = dev(); if (!d) return;
+  const s = settings(), id = (showsMine(d) || force) && d.now ? d.now.id : null;
+  if (!id) { if (P.key !== "idle:" + d.id + d.shape) { stopPreview(); P.key = "idle:" + d.id + d.shape; } return; }
+  const key = [d.id, d.shape, (d.spots || []).length, id, s.speed, s.saturation, s.fit].join("|");
+  if (P.key === key) return; P.key = key;
+  try {
+    const r = await fetch("api/preview?" + new URLSearchParams({ device: d.id, id, speed: s.speed, saturation: s.saturation, fit: s.fit }));
+    if (!r.ok) throw new Error("preview failed");
+    const h = k => +r.headers.get(k), img = await createImageBitmap(await r.blob());
+    if (P.key !== key) return;                       // a newer request replaced this one
+    const next = { key, img, n: h("X-Frames"), fps: h("X-Fps"), cols: h("X-Cols"), w: h("X-W"), h: h("X-H"), eff: h("X-Effective"), t0: performance.now() };
+    if (next.h === 1) { const o = new OffscreenCanvas(img.width, img.height), ox = o.getContext("2d"); ox.drawImage(img, 0, 0); next.px = ox.getImageData(0, 0, img.width, img.height).data; }
+    cancelAnimationFrame(raf); P = next; raf = requestAnimationFrame(tick); labels();
+  } catch (e) { P.key = ""; }
+}
+const previewSoon = () => { clearTimeout(pvT); pvT = setTimeout(() => ensurePreview(true), 120); };
+
+function labels() {
+  const sp = +$("#speed").value, capped = P.eff && P.eff < sp * 0.95;
+  $("#vSpeed").textContent = sp.toFixed(2).replace(/\.?0+$/, "") + "×" + (capped ? " · this GIF tops out at " + P.eff.toFixed(1) + "× (40 fps)" : "");
+  $("#vSat").textContent = (+$("#sat").value).toFixed(1); $("#vGamma").textContent = (+$("#gamma").value).toFixed(1);
+}
+
+/* ---- playing ---- */
+async function play(id, name) {
+  const d = dev(); if (!d) return toast("No lights to play on yet");
+  toast(`Sending ${name} to ${d.name}…`, 8000);
+  try {
+    await api("api/play", { device: d.id, id, ...settings() });
+    Object.assign(d, { now: { id, name, ...settings() }, mine: true, on: true, playing: name });
+    render(false); toast(`Playing ${name} on ${d.name}`);
+    refresh(false).catch(() => {});
+  } catch (e) { toast("Couldn't send: " + e.message, 5000); }
+}
+
+/* ---- patterns: for lights in a line, instead of GIFs ---- */
+let PAT = null, showGifs = false;
+const cap = s => s[0].toUpperCase() + s.slice(1);
+function patNow(d) {                                 // [pattern, palette] these lights were last sent, else the first of each
+  const m = d && d.now && /^pattern\/([^/]+)\/([^/]+)$/.exec(d.now.id);
+  return m ? [m[1], m[2]] : [localStorage.getItem("studio.pattern") || "pulse", localStorage.getItem("studio.palette") || "ruby"];
+}
+function renderPatterns(d) {
+  const line = !!d && d.shape !== "grid";
+  $("#patterns").hidden = !line || !PAT; document.body.classList.toggle("nogifs", line && !showGifs);
+  if (!line || !PAT) return;
+  const [p, c] = patNow(d), live = showsMine(d) && /^pattern\//.test(d.now.id);
+  $("#patList").innerHTML = PAT.patterns.map(x => `<button class="chip${live && x.id === p ? " sel" : ""}" data-pattern="${x.id}" title="${esc(x.about)}">${cap(x.id)}</button>`).join("");
+  $("#palList").innerHTML = PAT.palettes.map(x => `<button class="chip${x.id === c ? " sel" : ""}" data-palette="${x.id}"><span class="sw" style="background:linear-gradient(90deg,${x.colors.join(",")})"></span>${cap(x.id)}</button>`).join("");
+  $("#gifToggle").textContent = showGifs ? "Hide GIFs" : "Show GIFs too (they play as stripes on these lights)";
+}
+$("#patterns").addEventListener("click", e => {
+  const d = dev(), b = e.target.closest("[data-pattern],[data-palette]"); if (!d) return;
+  if (e.target.closest("#gifToggle")) { showGifs = !showGifs; return renderPatterns(d); }
+  if (!b) return;
+  let [p, c] = patNow(d); if (b.dataset.pattern) p = b.dataset.pattern; else c = b.dataset.palette;
+  localStorage.setItem("studio.pattern", p); localStorage.setItem("studio.palette", c);
+  play(`pattern/${p}/${c}`, cap(p) + " " + cap(c));
+});
+api("api/patterns").then(j => { PAT = j; renderPatterns(dev()); }).catch(() => {});
+
+/* ---- library ---- */
 function renderLib() {
+  const d = dev(), cur = showsMine(d) ? d.now.id : null;
   const q = $("#q").value.trim().toLowerCase(); const out = [];
   for (const c of LIB) {
     if (cat !== "all" && c.name !== cat) continue;
     const items = c.items.filter(i => !q || i.name.toLowerCase().includes(q) || c.name.includes(q));
     if (!items.length) continue;
-    out.push(`<div class="cat">${c.name.replace(/-/g, " ")} · ${items.length}</div><div class="grid">` + items.map(i =>
-      `<button class="card${now && now.id === i.id ? " cur" : ""}" data-id="${i.id.replace(/"/g, "&quot;")}" data-name="${i.name.replace(/"/g, "&quot;")}">
-        <div class="art"><img loading="lazy" src="gif/${enc(i.id)}" alt=""></div><div class="nm">${i.name}</div></button>`).join("") + "</div>");
+    out.push(`<div class="cat">${esc(c.name.replace(/-/g, " "))} · ${items.length}</div><div class="grid">` + items.map(i =>
+      `<button class="card${cur === i.id ? " cur" : ""}" data-id="${esc(i.id)}" data-name="${esc(i.name)}">
+        <div class="art"><img loading="lazy" src="gif/${enc(i.id)}" alt=""></div><div class="nm">${esc(i.name)}</div></button>`).join("") + "</div>");
   }
-  $("#lib").innerHTML = out.join("") || `<p style="color:var(--muted)">No GIFs match.</p>`;
+  $("#lib").innerHTML = out.join("") || `<p class="muted">No GIFs match.</p>`;
 }
 function renderChips() {
-  $("#chips").innerHTML = LIB.map(c => `<button class="chip${cat === c.name ? " sel" : ""}" data-cat="${c.name}">${c.name.replace(/-/g, " ")}</button>`).join(" ");
+  $("#chips").innerHTML = LIB.map(c => `<button class="chip${cat === c.name ? " sel" : ""}" data-cat="${esc(c.name)}">${esc(c.name.replace(/-/g, " "))}</button>`).join(" ");
   $("#chips-all").classList.toggle("sel", cat === "all");
 }
 async function loadLib() { LIB = (await api("api/library")).categories; renderChips(); renderLib(); }
 
-async function refresh() {
-  const s = await api("api/status");
-  now = s.now || null; power = s.online ? s.power : power;
-  $("#conn").innerHTML = `<span class="dot ${s.online ? "on" : "off"}"></span>` + (s.online ? "panels online" : s.ip ? "panels unreachable (" + s.ip + ")" : "panels' address not set: twinkly_ip in the app's Configuration tab, or TWINKLY_IP");
-  $("#power").textContent = power ? "Turn off" : "Turn on";
-  const targets = [["twinkly", "Send to: Twinkly panels"]];
-  if (s.dots) targets.push(["dots", "Send to: Twinkly Dots" + (s.dots.mapped === false ? " (not mapped yet: plays as stripes)" : "")]);
-  if (s.govee) targets.push(["govee", "Send to: Govee curtain (20 color bars)"]);
-  const sel = $("#target"), opts = targets.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
-  if (sel.dataset.opts !== opts) { const v = sel.value; sel.innerHTML = sel.dataset.opts = opts; if (targets.some(t => t[0] === v)) sel.value = v; }
-  sel.hidden = targets.length < 2;
-  dots = s.dots; $("#dotsPower").hidden = !dots;
-  if (dots) $("#dotsPower").textContent = !dots.online ? "Dots unreachable (" + dots.ip + ")" : dots.power ? "Dots off" + (dots.playing ? " (" + dots.playing + ")" : "") : "Dots on";
-  $("#curtainOff").hidden = !s.govee;
-  if (s.govee) $("#curtainOff").textContent = s.govee.playing ? "Curtain off (" + s.govee.playing + ")" : "Curtain off";
-  if (s.online && s.brightness != null) { $("#bright").value = s.brightness; $("#vBright").textContent = s.brightness + "%"; }
-  if (now) {
-    $("#nowName").textContent = now.name;
-    $("#nowMeta").textContent = `speed ${now.speed}× · gamma ${now.gamma}` + (s.online && s.playing && s.matches === false ? " · panels are showing “" + s.playing + "” (set in the Twinkly app)" : "");
-    if (!refresh.init) { $("#speed").value = now.speed; $("#gamma").value = now.gamma; $("#sat").value = now.saturation; $("#fit").value = now.fit; sync(); refresh.init = true; }
-    ensurePreview(now.id);
-  } else if (s.playing) { $("#nowName").textContent = s.playing; $("#nowMeta").textContent = "set in the Twinkly app"; }
-  renderLib();
-}
-/* The top preview plays the exact frames and timing the panels get (speed, fit, color boost), live with the sliders. */
-let anim = { key: "", img: null, n: 0, fps: 10, cols: 20, t0: 0 }, animRaf = 0, pvT = 0;
-function drawPreview(ts) {
-  const c = $("#stageCanvas"); if (!c || !anim.img) return;
-  const ctx = c.getContext("2d"); ctx.imageSmoothingEnabled = false;
-  const i = Math.floor((ts - anim.t0) * anim.fps / 1000) % anim.n;
-  ctx.clearRect(0, 0, c.width, c.height);
-  ctx.drawImage(anim.img, (i % anim.cols) * 32, Math.floor(i / anim.cols) * 32, 32, 32, 0, 0, c.width, c.height);
-  animRaf = requestAnimationFrame(drawPreview);
-}
-async function ensurePreview(id) {
-  const s = settings(), key = [id, s.speed, s.saturation, s.fit].join("|");
-  if (anim.key === key) return; anim.key = key;
-  try {
-    const r = await fetch("api/preview?" + new URLSearchParams({ id, speed: s.speed, saturation: s.saturation, fit: s.fit }));
-    if (!r.ok) throw new Error("preview failed");
-    const meta = { n: +r.headers.get("X-Frames"), fps: +r.headers.get("X-Fps"), cols: +r.headers.get("X-Cols"), eff: +r.headers.get("X-Effective") };
-    const img = await createImageBitmap(await r.blob());
-    if (anim.key !== key) return;                    // a newer request replaced this one
-    Object.assign(anim, meta, { img, t0: performance.now() });
-    if (!$("#stageCanvas")) $("#stage").innerHTML = '<canvas id="stageCanvas" width="128" height="128"></canvas>';
-    cancelAnimationFrame(animRaf); animRaf = requestAnimationFrame(drawPreview);
-    sync();
-  } catch (e) { anim.key = ""; }
-}
-const previewSoon = () => { if (now) { clearTimeout(pvT); pvT = setTimeout(() => ensurePreview(now.id), 120); } };
-function sync() { const sp = +$("#speed").value, capped = now && anim.eff && anim.eff < sp * 0.95;
-  $("#vSpeed").textContent = sp.toFixed(2).replace(/0$/, "") + "×" + (capped ? " · this GIF maxes out at " + anim.eff.toFixed(1) + "× (panel limit 40 fps)" : ""); $("#vSat").textContent = (+$("#sat").value).toFixed(1); $("#vGamma").textContent = (+$("#gamma").value).toFixed(1); }
-
+/* ---- events ---- */
+$("#tabs").addEventListener("click", e => { const t = e.target.closest(".tab"); if (t) select(t.dataset.id); });
+$("#tabs").addEventListener("keydown", e => {
+  const i = DEVS.findIndex(d => d.id === SEL), k = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (k && DEVS.length) { e.preventDefault(); select(DEVS[(i + k + DEVS.length) % DEVS.length].id); }
+});
+$("#power").addEventListener("click", async () => {
+  const d = dev(); if (!d) return; const on = !d.on;
+  try { await api("api/power", { device: d.id, on }); d.on = on; render(false); toast(d.name + (on ? " on" : " off")); refresh(false).catch(() => {}); }
+  catch (e) { toast(e.message, 4000); }
+});
+$("#bright").addEventListener("input", () => $("#vBright").textContent = $("#bright").value + "%");
+$("#bright").addEventListener("change", async () => {
+  const d = dev(); if (!d) return;
+  try { await api("api/brightness", { device: d.id, value: +$("#bright").value }); d.brightness = +$("#bright").value; } catch (e) { toast(e.message, 4000); }
+});
+for (const id of ["speed", "sat", "gamma"]) $("#" + id).addEventListener("input", () => { labels(); if (dev()?.now) previewSoon(); });
+$("#fit").addEventListener("change", () => { if (dev()?.now) previewSoon(); });
+for (const id of ["speed", "sat", "gamma", "fit"]) $("#" + id).addEventListener("change", () => { const d = dev(); if (d && d.now) play(d.now.id, d.now.name); });
+$("#scan").addEventListener("click", async () => {
+  $("#scan").disabled = true; $("#scan").textContent = "Looking…";
+  try { const n = DEVS.length; DEVS = (await api("api/scan", {})).devices; if (!dev() && DEVS.length) SEL = DEVS[0].id; render(true);
+        toast(DEVS.length > n ? `Found ${DEVS.length - n} new` : `${DEVS.length} light${DEVS.length === 1 ? "" : "s"}, nothing new`); }
+  catch (e) { toast(e.message, 4000); }
+  $("#scan").disabled = false; $("#scan").textContent = "Find lights";
+});
 $("#lib").addEventListener("click", e => { const b = e.target.closest(".card"); if (b) play(b.dataset.id, b.dataset.name); });
 $("#chips").addEventListener("click", e => { const b = e.target.closest("[data-cat]"); if (b) { cat = b.dataset.cat; renderChips(); renderLib(); } });
 $("#chips-all").addEventListener("click", () => { cat = "all"; renderChips(); renderLib(); });
 $("#q").addEventListener("input", renderLib);
-$("#power").addEventListener("click", async () => { try { await api("api/power", { on: !power }); power = !power; $("#power").textContent = power ? "Turn off" : "Turn on"; toast(power ? "On" : "Off"); } catch (e) { toast(e.message, 4000); } });
-$("#dotsPower").addEventListener("click", async () => { if (!dots || !dots.online) return refresh(); try { await api("api/dots/power", { on: !dots.power }); toast(dots.power ? "Dots off" : "Dots on"); refresh(); } catch (e) { toast(e.message, 4000); } });
-$("#curtainOff").addEventListener("click", async () => { try { await api("api/govee/power", { on: false }); toast("Curtain off"); refresh(); } catch (e) { toast(e.message, 4000); } });
-$("#bright").addEventListener("input", () => $("#vBright").textContent = $("#bright").value + "%");
-$("#bright").addEventListener("change", async () => { try { await api("api/brightness", { value: +$("#bright").value }); } catch (e) { toast(e.message, 4000); } });
-for (const id of ["speed", "sat", "gamma"]) $("#" + id).addEventListener("input", () => { sync(); previewSoon(); });
-$("#fit").addEventListener("change", previewSoon);
-const reapply = () => { if (now) play(now.id, now.name); else toast("Pick a GIF first"); };
-for (const id of ["speed", "sat", "gamma", "fit"]) $("#" + id).addEventListener("change", () => { if (now) reapply(); });
 $("#file").addEventListener("change", async e => {
   for (const f of e.target.files) {
     try { const c = cat === "all" ? "unsorted" : cat; await api("api/upload?category=" + encodeURIComponent(c) + "&name=" + encodeURIComponent(f.name), await f.arrayBuffer(), { raw: true }); toast("Added " + f.name); }
@@ -222,7 +407,9 @@ $("#file").addEventListener("change", async e => {
   }
   e.target.value = ""; loadLib();
 });
-loadLib().then(refresh).catch(e => toast(e.message, 5000)); setInterval(() => refresh().catch(() => {}), 15000);
+
+loadLib().then(() => refresh(true)).catch(e => toast(e.message, 5000));
+setInterval(() => { if (!document.hidden) refresh(false).catch(() => {}); }, 10000);
 </script>
 </body>
 </html>
