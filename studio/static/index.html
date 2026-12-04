@@ -81,8 +81,6 @@
       <p id="nowMeta">&nbsp;</p>
       <div class="btns">
         <button id="power" class="primary">Turn off</button>
-        <button id="mood" hidden>Mood lights</button>
-        <button id="adaptive" hidden title="Lamps follow the evening: warm white at dusk, then yellow, orange and red">Adaptive lamps</button>
         <button id="curtainOff" hidden>Curtain off</button>
         <select id="target" hidden title="Where a tapped GIF goes"><option value="twinkly">Send to: Twinkly panels</option><option value="govee">Send to: Govee curtain (20 color bars)</option></select>
       </div>
@@ -116,7 +114,7 @@
 
 <script>
 const $ = s => document.querySelector(s);
-let LIB = [], cat = "all", now = null, power = true, adaptive = null;
+let LIB = [], cat = "all", now = null, power = true;
 const enc = id => id.split("/").map(encodeURIComponent).join("/");
 function toast(msg, ms = 2200) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), ms); }
 async function api(path, body, opts = {}) {
@@ -156,13 +154,6 @@ async function refresh() {
   $("#conn").innerHTML = `<span class="dot ${s.online ? "on" : "off"}"></span>` + (s.online ? "panels online" : s.ip ? "panels unreachable (" + s.ip + ")" : "panels' address not set: twinkly_ip in the app's Configuration tab, or TWINKLY_IP");
   $("#power").textContent = power ? "Turn off" : "Turn on";
   for (const id of ["curtainOff", "target"]) $("#" + id).hidden = !s.govee;
-  $("#mood").hidden = !s.mood;
-  adaptive = s.adaptive; $("#adaptive").hidden = !adaptive;
-  if (adaptive) {
-    const held = adaptive.paused.length, all = held === adaptive.lamps.length;
-    $("#adaptive").textContent = "Adaptive lamps: " + (!adaptive.enabled ? "off" : all ? "paused until tomorrow (tap to resume)" : adaptive.label + (held ? " · " + held + " paused" : ""));
-    $("#adaptive").classList.toggle("primary", adaptive.enabled && !all);
-  }
   if (s.govee) $("#curtainOff").textContent = s.govee.playing ? "Curtain off (" + s.govee.playing + ")" : "Curtain off";
   if (s.online && s.brightness != null) { $("#bright").value = s.brightness; $("#vBright").textContent = s.brightness + "%"; }
   if (now) {
@@ -207,11 +198,6 @@ $("#chips").addEventListener("click", e => { const b = e.target.closest("[data-c
 $("#chips-all").addEventListener("click", () => { cat = "all"; renderChips(); renderLib(); });
 $("#q").addEventListener("input", renderLib);
 $("#power").addEventListener("click", async () => { try { await api("api/power", { on: !power }); power = !power; $("#power").textContent = power ? "Turn off" : "Turn on"; toast(power ? "On" : "Off"); } catch (e) { toast(e.message, 4000); } });
-$("#mood").addEventListener("click", async () => { try { await api("api/mood", { on: true }); toast("Mood lights on"); refresh(); } catch (e) { toast(e.message, 4000); } });
-$("#adaptive").addEventListener("click", async () => {
-  const on = !adaptive.enabled || adaptive.paused.length > 0;              // tapping while paused takes the lamps back
-  try { await api("api/adaptive", { on }); toast(on ? "Adaptive lamps on" : "Adaptive lamps off: the lamps stay as they are"); refresh(); } catch (e) { toast(e.message, 4000); }
-});
 $("#curtainOff").addEventListener("click", async () => { try { await api("api/govee/power", { on: false }); toast("Curtain off"); refresh(); } catch (e) { toast(e.message, 4000); } });
 $("#bright").addEventListener("input", () => $("#vBright").textContent = $("#bright").value + "%");
 $("#bright").addEventListener("change", async () => { try { await api("api/brightness", { value: +$("#bright").value }); } catch (e) { toast(e.message, 4000); } });

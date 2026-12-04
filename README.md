@@ -12,35 +12,11 @@ with a web page for your GIF library, power, brightness, speed and color.
 Not affiliated with Twinkly or Ledworks. It uses the panels' unofficial local API (documented by the
 [xled](https://github.com/scrool/xled) project), which a firmware update could change.
 
-## Govee curtain and Mood lights (optional)
+## Govee curtain (optional)
 Set `GOVEE_IP` (Mac) or `govee_ip` (Home Assistant) to a Govee Curtain Lights V1 (H70B1) with **LAN Control** turned
 on in the Govee app. A **Send to** menu then lets a tapped GIF go to the curtain. Over the network the curtain takes
 only 20 colors, one per strand, so GIFs play as 20 vertical color bars: good for color washes, not pixel art.
 Frames are streamed live, so the curtain plays only while this app is running.
-
-**Mood lights** starts a slow, warm, dim drift on the curtain and turns the Govee lamps listed in `MOOD_LAMPS` /
-`mood_lamps` (comma-separated addresses, LAN Control on) red at 30%.
-
-**Adaptive lamps** makes those lamps (or the ones in `ADAPTIVE_LAMPS` / `adaptive_lamps`) follow the evening:
-
-| When | Lamps |
-|---|---|
-| 45 minutes before sunset | on, warm white (2700K), 30% and brightening |
-| sunset | warm white, 100% |
-| 30 minutes after sunset | yellow (the one visible step: white hands over to the color LEDs) |
-| halfway to wind-down | orange, 80% |
-| wind-down (`WIND_DOWN` / `wind_down`, 22:30) | red-orange, 50% |
-| an hour later, until 04:00 | red, 30% |
-
-Changes between those points happen in steps too small to see. Change a lamp yourself, or press Mood lights, and
-Adaptive leaves that lamp alone until the next evening (tap the button to take it back). It is off until you turn it
-on. Sunset comes from Home Assistant's location; on a Mac set `STUDIO_LAT` and `STUDIO_LON` (without them it
-assumes 18:00). `python -m studio.adaptive LAT LON` prints an evening's schedule.
-
-Noticing a hand-changed lamp needs the lamps' answers, which Govee always sends to UDP port 4002. The Home Assistant
-app maps that port; if Home Assistant's own Govee integration already uses it, the app won't start until you clear
-the port in its Network settings, and Adaptive then can't tell when a lamp was changed. On a Mac the firewall may
-drop the answers for the same effect.
 
 ## What you need
 - Twinkly Squares set up as one 32x32 layout in the Twinkly app (the app maps LEDs from the panels' own
@@ -74,7 +50,6 @@ After changing the code, bump `version` in `config.yaml` and add a `CHANGELOG.md
 and check for updates: Home Assistant only offers an update when the version changes.
 
 ## Files
-- `studio/govee.py`, `studio/adaptive.py`: the Govee curtain and lamps, and the evening schedule (`python -m unittest` tests it)
 - `studio/twinkly.py`: talks to the panels and converts GIFs; also the command line tool
 - `studio/server.py` + `studio/static/index.html`: the web app
 - `library/`: your GIFs, one folder per category. Only `samples/` is in git (see `library/README.md`)

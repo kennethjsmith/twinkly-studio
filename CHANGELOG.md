@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+Mood lights and Adaptive lamps moved out to the new Lights app, which now runs the lamps, the curtain's mood drift
+and the evening schedule. Twinkly Studio is back to GIFs: the panels, and the curtain as 20 color bars. The
+`mood_lamps`, `adaptive_lamps` and `wind_down` settings and the UDP port are gone. A GIF sent to the curtain now
+restarts streaming each time, so it shows even after the Govee app or Google has taken the curtain over.
+
 ## 0.3.0
 Adaptive lamps: a new button makes the Govee lamps follow the evening. They come on warm white 45 minutes before
 sunset and brighten as daylight goes, turn yellow half an hour after sunset, drift to orange, and are dim red an hour
