@@ -111,14 +111,19 @@ class Streamer:
                 pass
 
 
+def bars(img):
+    """One color per strand, left to right: the picture squeezed to STRANDS columns (before gamma)."""
+    px = img.convert("RGB").resize((STRANDS, 1), Image.BOX).load()
+    return [px[x, 0] for x in range(STRANDS)]
+
+
 def gif_source(seq, fps, gamma=2.2):
     """Frames from twinkly.to_constant_rate -> (source, fps): each frame squeezed to one color per strand."""
     step = max(1, math.ceil(fps / MAX_FPS))
     lut = [round(255 * (v / 255) ** gamma) for v in range(256)]
     rows = []
     for img in seq[::step]:
-        px = img.convert("RGB").resize((STRANDS, 1), Image.BOX).load()
-        rows.append([tuple(lut[v] for v in px[x, 0]) for x in range(STRANDS)])
+        rows.append([tuple(lut[v] for v in c) for c in bars(img)])
     fps = max(1, round(fps / step))
     return (lambda t: rows[int(t * fps) % len(rows)]), fps
 

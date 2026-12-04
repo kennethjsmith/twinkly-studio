@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Twinkly Studio web app: browse a GIF library, push to the Twinkly panels (or the Dots), control brightness/speed/power.
+"""Twinkly Studio web app: a GIF library, and every light it can play them on, each with its own preview, power,
+brightness and settings.
 
-Runs on the Mac for testing and inside Home Assistant as a local app (ingress, port 8099).
-All URLs in the page are relative, so it works behind Home Assistant's ingress path.
+Runs on a Mac and inside Home Assistant as a local app (ingress, port 8099). All URLs in the page are relative, so it
+works behind Home Assistant's ingress path. In Home Assistant the app shares the host's network (to find Twinkly
+lights by broadcast), so it answers only Home Assistant's own sidebar and the host itself.
 """
+import io
 import json
-import mimetypes
 import os
 import shutil
 import threading
@@ -13,17 +15,23 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import io
 from PIL import Image, ImageEnhance
 
-from . import govee as G
+from . import devices as D
 from . import library_tools as L
+from . import patterns as P
 from . import twinkly as T
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
 SEED = os.environ.get("STUDIO_SEED", "")
 MAX_UPLOAD = 20 * 1024 * 1024
+IN_HA = os.path.exists("/data/options.json")
+TRUSTED = ("127.0.0.1", "::1", "172.30.32.2")           # in Home Assistant: the host itself, and its ingress
+RESCAN = 300                                            # seconds between looks for Twinkly lights
+DEVICES = None
+STATE_LOCK = threading.Lock()
+INFO_CACHE = {}
 
 
 def option(key, env, default=""):
@@ -38,27 +46,8 @@ def option(key, env, default=""):
     return os.environ.get(env, default)
 
 
-def twinkly_ip():
-    return option("twinkly_ip", "TWINKLY_IP", T.IP)
-
-
-class Device:
-    """One shared connection to the panels; calls are serialized (the device handles one at a time)."""
-
-    def __init__(self, ip):
-        self.ip = ip
-        self.t = T.Twinkly(ip)
-        self.lock = threading.Lock()
-
-    def run(self, fn):
-        with self.lock:
-            return fn(self.t)
-
-
-DEVICE = None
-DOTS = None               # Device for Twinkly Dots (any mapped Twinkly lights), or None when dots_ip isn't set
-CURTAIN = None            # G.Streamer for the Govee curtain, or None when govee_ip isn't set
-INFO_CACHE = {}
+def ips(text):
+    return [x.strip() for x in str(text).replace(";", ",").split(",") if x.strip()]
 
 
 def safe_path(rel):
@@ -96,101 +85,102 @@ def library():
 
 
 def seed_library():
-    """First start inside Home Assistant: copy the bundled GIFs into the persistent share folder."""
+    """Inside Home Assistant: copy the bundled GIFs into the persistent share folder on the first start, and later
+    any sample an update brings. A sample once added isn't added again, so one you remove stays removed."""
     os.makedirs(L.LIB, exist_ok=True)
-    if SEED and os.path.isdir(SEED) and not any(os.scandir(L.LIB)):
+    if not (SEED and os.path.isdir(SEED)):
+        return
+    if not any(os.scandir(L.LIB)):
         for name in os.listdir(SEED):
             src = os.path.join(SEED, name)
             if os.path.isdir(src):
                 shutil.copytree(src, os.path.join(L.LIB, name))
-
-
-def status():
-    st = T.load_state()
-    out = {"online": False, "now": st.get("now"), "ip": DEVICE.ip,
-           "govee": {"ip": CURTAIN.dev.ip, "playing": CURTAIN.label} if CURTAIN else None, "dots": dots_status()}
-    try:
-        def q(t):
-            return {"mode": t._call("/led/mode"), "bright": t._call("/led/out/brightness")}
-        d = DEVICE.run(q)
-        out.update(online=True, power=d["mode"].get("mode") != "off", playing=d["mode"].get("name"),
-                   brightness=d["bright"].get("value"))
-        if st.get("now"):
-            out["matches"] = out["playing"] == st["now"].get("device_name", st["now"]["name"])
-    except Exception as e:
-        out["error"] = str(e)[:200]
-    return out
-
-
-def dots_status():
-    if not DOTS:
-        return None
-    out = {"ip": DOTS.ip, "online": False}
-    try:
-        def q(t):
-            return {"mode": t._call("/led/mode"), "layout": t._call("/led/layout/full")}
-        d = DOTS.run(q)
-        on = d["mode"].get("mode") != "off"
-        out.update(online=True, power=on, playing=d["mode"].get("name") if on else None,
-                   mapped=d["layout"].get("source") != "linear")
-    except Exception as e:
-        out["error"] = str(e)[:200]
-    return out
-
-
-def need_dots():
-    if not DOTS:
-        raise ValueError("no Dots address: set DOTS_IP (Mac) or dots_ip in the app's Configuration tab")
-    return DOTS
-
-
-def play(body, dots=False):
-    """Send a GIF to the panels, or to the Dots, where it always fills the space the dots cover."""
-    dev = need_dots() if dots else DEVICE
-    full = safe_path(body["id"])
-    speed = max(0.1, min(5.0, float(body.get("speed", 1.0))))
-    gamma = max(1.0, min(3.5, float(body.get("gamma", 2.2))))
-    sat = max(0.0, min(3.0, float(body.get("saturation", 1.0))))
-    fit = "stretch" if dots else body.get("fit", "contain")
-    frames = T.load_gif(full, fit if fit in ("contain", "stretch") else "contain")
-    seq, fps = T.to_constant_rate(frames, speed)
-    if sat != 1.0:
-        seq = [ImageEnhance.Color(i).enhance(sat) for i in seq]
-    name = os.path.splitext(os.path.basename(full))[0][:40]
-
-    def go(t):
-        t.set_gamma(gamma)
-        data = t.movie(seq)
+    src, dst = os.path.join(SEED, "samples"), os.path.join(L.LIB, "samples")
+    if not os.path.isdir(src):
+        return
+    with STATE_LOCK:
         st = T.load_state()
-        r = t.push(data, len(seq), fps, name, owned=set(st.get("owned", [])))
-        st["owned"] = [u for u in st.get("owned", []) if u not in r["removed"]] + [r["unique_id"]]
-        if not dots:                                      # "now" is what the panels show, for the preview
-            st["now"] = {"id": body["id"], "name": name, "device_name": name[:T.MAX_NAME].strip(), "speed": speed, "gamma": gamma, "saturation": sat, "fit": fit}
+        seeded = set(st.get("seeded", []))
+        for fn in sorted(os.listdir(src)):
+            if fn.lower().endswith(".gif") and fn not in seeded:
+                os.makedirs(dst, exist_ok=True)
+                if not os.path.exists(os.path.join(dst, fn)):
+                    shutil.copy2(os.path.join(src, fn), os.path.join(dst, fn))
+                seeded.add(fn)
+        st["seeded"] = sorted(seeded)
         T.save_state(st)
-        return {"ok": True, "frames": len(seq), "fps": fps, "mapped": t.mapped}
-    return dev.run(go)
 
 
-def need_curtain():
-    if not CURTAIN:
-        raise ValueError("no curtain address: set GOVEE_IP (Mac) or govee_ip in the app's Configuration tab")
-    return CURTAIN
+# ---- devices ---------------------------------------------------------------
+def remembered():
+    return T.load_state().get("devices", {})
 
 
-def govee_play(body):
-    """Stream a GIF to the Govee curtain as 20 color bars (one per strand)."""
-    c = need_curtain()
-    full = safe_path(body["id"])
-    speed = max(0.1, min(5.0, float(body.get("speed", 1.0))))
-    gamma = max(1.0, min(3.5, float(body.get("gamma", 2.2))))
-    sat = max(0.0, min(3.0, float(body.get("saturation", 1.0))))
-    seq, fps = T.to_constant_rate(T.load_gif(full, "stretch"), speed)
-    if sat != 1.0:
-        seq = [ImageEnhance.Color(i).enhance(sat) for i in seq]
-    src, fps = G.gif_source(seq, fps, gamma)
-    c.dev.power(True)
-    c.play(src, fps, os.path.splitext(os.path.basename(full))[0][:40])
-    return {"ok": True, "fps": fps}
+def remember(did, now):
+    with STATE_LOCK:
+        st = T.load_state()
+        st.setdefault("devices", {}).setdefault(did, {})["now"] = now
+        T.save_state(st)
+
+
+def devices():
+    """Every light, its status, and what Studio last sent it (`now`, with the settings it was sent with)."""
+    mem = remembered()
+    out = []
+    for d in DEVICES.listing():
+        now = (mem.get(d["id"]) or {}).get("now")
+        d["now"] = now
+        d["mine"] = bool(now and d.get("playing") and d["playing"] in (now["name"], now.get("device_name")))
+        out.append(d)
+    return {"devices": out, "scanned": DEVICES.scanned, "listed": DEVICES.listed}
+
+
+def settings(body):
+    num = lambda k, d, lo, hi: max(lo, min(hi, float(body.get(k, d))))
+    return {"speed": num("speed", 1.0, 0.1, 5.0), "gamma": num("gamma", 2.2, 1.0, 3.5), "saturation": num("saturation", 1.0, 0.0, 3.0),
+            "fit": body.get("fit") if body.get("fit") in ("contain", "stretch") else "contain"}
+
+
+def source(pid, dev):
+    """What to play: (key for caches, name, pattern or None). A pattern id is 'pattern/<pattern>/<palette>'; anything
+    else is a GIF in the library."""
+    pat = P.parse(pid)
+    if pat:
+        if dev.shape in (None, "grid"):
+            raise ValueError("patterns are for lights in a line; the panels play GIFs")
+        return ("pattern",) + pat, "%s %s" % (pat[0].capitalize(), pat[1].capitalize()), pat
+    full = safe_path(pid)
+    return (full, os.path.getmtime(full)), os.path.splitext(os.path.basename(full))[0][:40], None
+
+
+def render(full, dev, s, pat=None):
+    """The GIF (or pattern) as frames at the device's constant rate. Only the panel grid keeps proportions; on
+    anything else the picture fills the space the lights cover."""
+    if pat:
+        frames = P.frames(pat[0], pat[1], dev.describe()["leds"])
+    else:
+        frames = T.load_gif(full, s["fit"] if dev.shape in (None, "grid") else "stretch")
+    seq, fps = T.to_constant_rate(frames, s["speed"])
+    if s["saturation"] != 1.0:
+        seq = [ImageEnhance.Color(i).enhance(s["saturation"]) for i in seq]
+    return frames, seq, fps
+
+
+def play(body):
+    dev = DEVICES.get(body.get("device"))
+    key, name, pat = source(body["id"], dev)
+    s = settings(body)
+    _, seq, fps = render(key[0], dev, s, pat)
+    if dev.kind == "twinkly":
+        with STATE_LOCK:                                    # the list of movies Studio made spans every device
+            st = T.load_state()
+            r = dev.play(seq, fps, name, s["gamma"], set(st.get("owned", [])))
+            st["owned"] = [u for u in st.get("owned", []) if u not in r["removed"]] + [r["unique_id"]]
+            T.save_state(st)
+    else:
+        fps = dev.play(seq, fps, name, s["gamma"])["fps"]
+    remember(dev.id, {"id": body["id"], "name": name, "device_name": name[:T.MAX_NAME].strip(), **s})
+    return {"ok": True, "frames": len(seq), "fps": fps}
 
 
 PREVIEW_CACHE = {}
@@ -198,32 +188,42 @@ PREVIEW_COLS = 20
 
 
 def preview(query):
-    """Sprite sheet (PREVIEW_COLS frames per row, 32x32 each) of the frames the panels will play, plus fps.
-    Gamma is left out on purpose: it only compensates for LEDs, so the screen should show the intended colors."""
+    """What one device will show, frame by frame, as a sprite sheet: 32x32 tiles for the panel grid (PREVIEW_COLS to a
+    row), or one row per frame with a pixel per LED (or per curtain strand). Gamma is left out on purpose: it only
+    compensates for LEDs, so the screen should show the intended colors."""
     q = lambda k, d: (query.get(k) or [d])[0]
-    full = safe_path(q("id", ""))
-    speed = max(0.1, min(5.0, float(q("speed", "1"))))
-    sat = max(0.0, min(3.0, float(q("saturation", "1"))))
-    fit = q("fit", "contain")
-    key = (full, os.path.getmtime(full), speed, sat, fit)
+    dev = DEVICES.get(q("device", ""))
+    src, _, pat = source(q("id", ""), dev)
+    s = settings({"speed": q("speed", "1"), "saturation": q("saturation", "1"), "fit": q("fit", "contain")})
+    key = src + (dev.id, dev.shape, len(dev.spots or ()), s["speed"], s["saturation"], s["fit"])
     if key not in PREVIEW_CACHE:
-        frames = T.load_gif(full, fit if fit in ("contain", "stretch") else "contain")
-        seq, fps = T.to_constant_rate(frames, speed)
-        eff = (sum(d for _, d in frames) / 1000.0) / (len(seq) / fps)        # speed the panels can really reach
-        if sat != 1.0:
-            seq = [ImageEnhance.Color(i).enhance(sat) for i in seq]
-        rows = -(-len(seq) // PREVIEW_COLS)
-        sheet = Image.new("RGB", (PREVIEW_COLS * T.GRID, rows * T.GRID), (0, 0, 0))
-        for i, im in enumerate(seq):
-            sheet.paste(im, ((i % PREVIEW_COLS) * T.GRID, (i // PREVIEW_COLS) * T.GRID))
+        frames, seq, fps = render(src[0], dev, s, pat)
+        eff = (sum(d for _, d in frames) / 1000.0) / (len(seq) / fps)        # the speed the lights can really reach
+        tiles = [dev.tile(im) for im in seq]
+        w, h = tiles[0].size
+        cols = PREVIEW_COLS if h > 1 else 1
+        sheet = Image.new("RGB", (cols * w, -(-len(tiles) // cols) * h), (0, 0, 0))
+        for i, im in enumerate(tiles):
+            sheet.paste(im, ((i % cols) * w, (i // cols) * h))
         buf = io.BytesIO()
         sheet.save(buf, "PNG")
         if len(PREVIEW_CACHE) > 40:
             PREVIEW_CACHE.pop(next(iter(PREVIEW_CACHE)))
-        PREVIEW_CACHE[key] = (buf.getvalue(), len(seq), fps, eff)
+        PREVIEW_CACHE[key] = (buf.getvalue(), {"X-Frames": str(len(seq)), "X-Fps": str(fps), "X-Cols": str(cols),
+                                               "X-W": str(w), "X-H": str(h), "X-Effective": "%.2f" % eff})
     return PREVIEW_CACHE[key]
 
 
+def scanner():
+    while True:
+        try:
+            DEVICES.scan()
+        except Exception as e:
+            print("scan: %s" % str(e)[:200], flush=True)
+        time.sleep(RESCAN)
+
+
+# ---- library -----------------------------------------------------------------
 def upload(query, raw):
     cat = L.safe_name((query.get("category") or ["unsorted"])[0]).rsplit(".", 1)[0].lower().replace(" ", "-") or "unsorted"
     name = L.safe_name((query.get("name") or ["upload.gif"])[0])
@@ -257,7 +257,7 @@ def trash(body):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "TwinklyStudio/0.1"
+    server_version = "TwinklyStudio"
 
     def log_message(self, fmt, *a):
         pass
@@ -273,7 +273,12 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def trusted(self):
+        return not IN_HA or self.client_address[0] in TRUSTED
+
     def do_GET(self):
+        if not self.trusted():
+            return self._send(403, {"error": "open Twinkly Studio from the Home Assistant sidebar"})
         u = urllib.parse.urlparse(self.path)
         path = urllib.parse.unquote(u.path)
         try:
@@ -282,23 +287,26 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, f.read(), "text/html; charset=utf-8", {"Cache-Control": "no-store"})
             if path == "/api/library":
                 return self._send(200, library())
-            if path == "/api/status":
-                return self._send(200, status())
+            if path == "/api/patterns":
+                return self._send(200, P.listing())
+            if path == "/api/devices":
+                return self._send(200, devices())
             if path == "/api/preview":
-                png, n, fps, eff = preview(urllib.parse.parse_qs(u.query))
-                return self._send(200, png, "image/png", {"X-Frames": str(n), "X-Fps": str(fps), "X-Cols": str(PREVIEW_COLS), "X-Effective": "%.2f" % eff,
-                                                         "Cache-Control": "no-store"})
+                png, headers = preview(urllib.parse.parse_qs(u.query))
+                return self._send(200, png, "image/png", dict(headers, **{"Cache-Control": "no-store"}))
             if path.startswith("/gif/"):
                 full = safe_path(path[5:])
                 with open(full, "rb") as f:
                     return self._send(200, f.read(), "image/gif")
             self._send(404, {"error": "not found"})
-        except (ValueError, FileNotFoundError):
-            self._send(404, {"error": "not found"})
+        except (ValueError, FileNotFoundError) as e:
+            self._send(404, {"error": str(e)[:300] or "not found"})
         except Exception as e:
             self._send(500, {"error": str(e)[:300]})
 
     def do_POST(self):
+        if not self.trusted():
+            return self._send(403, {"error": "open Twinkly Studio from the Home Assistant sidebar"})
         u = urllib.parse.urlparse(self.path)
         path = u.path
         try:
@@ -311,29 +319,20 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw or b"{}")
             if path == "/api/play":
                 return self._send(200, play(body))
-            if path == "/api/dots/play":
-                return self._send(200, play(body, dots=True))
-            if path == "/api/dots/power":
-                need_dots().run(lambda t: t.set_mode("movie" if body.get("on") else "off"))
-                return self._send(200, {"ok": True})
-            if path == "/api/govee/play":
-                return self._send(200, govee_play(body))
-            if path == "/api/govee/power":
-                c = need_curtain()
-                if not body.get("on"):
-                    c.stop()
-                c.dev.power(bool(body.get("on")))
-                return self._send(200, {"ok": True})
-            if path == "/api/govee/brightness":
-                need_curtain().dev.brightness(int(body["value"]))
+            if path == "/api/yield":                        # from the Lights app, before it streams to a curtain
+                for d in list(DEVICES.all.values()):
+                    if d.kind == "curtain" and d.ip == body.get("ip"):
+                        d.let_go()
                 return self._send(200, {"ok": True})
             if path == "/api/power":
-                DEVICE.run(lambda t: t.set_mode("movie" if body.get("on") else "off"))
+                DEVICES.get(body.get("device")).power(bool(body.get("on")))
                 return self._send(200, {"ok": True})
             if path == "/api/brightness":
-                v = max(0, min(100, int(body["value"])))
-                DEVICE.run(lambda t: t.set_brightness(v))
+                DEVICES.get(body.get("device")).brightness(max(1, min(100, int(body["value"]))))
                 return self._send(200, {"ok": True})
+            if path == "/api/scan":
+                DEVICES.scan()
+                return self._send(200, devices())
             if path == "/api/trash":
                 return self._send(200, trash(body))
             self._send(404, {"error": "not found"})
@@ -344,19 +343,16 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global DEVICE, DOTS, CURTAIN
-    DEVICE = Device(twinkly_ip())
-    dip = option("dots_ip", "DOTS_IP")
-    DOTS = Device(dip) if dip else None
-    gip = option("govee_ip", "GOVEE_IP")
-    CURTAIN = G.Streamer(gip) if gip else None
+    global DEVICES
+    DEVICES = D.Devices(ips(option("twinkly_ips", "TWINKLY_IPS")), ips(option("govee_ips", "GOVEE_IPS") or option("govee_ip", "GOVEE_IP")))   # govee_ip: the setting's name before 0.6
     seed_library()
-    host = os.environ.get("STUDIO_HOST", "127.0.0.1")       # Home Assistant's image sets 0.0.0.0 for ingress
+    threading.Thread(target=scanner, daemon=True).start()
+    host = os.environ.get("STUDIO_HOST", "127.0.0.1")       # Home Assistant's image sets 0.0.0.0
     port = int(os.environ.get("STUDIO_PORT", "8099"))
-    print("Twinkly Studio: panels at %s, Dots at %s, curtain at %s, library %s, listening on %s:%d"
-          % (DEVICE.ip or "(not set)", dip or "(not set)", gip or "(not set)", L.LIB, host, port), flush=True)
-    if not DEVICE.ip:
-        print("warning: " + T.NO_IP, flush=True)
+    print("Twinkly Studio: finding Twinkly lights by themselves%s%s; library %s; listening on %s:%d"
+          % (", also asking " + ", ".join(DEVICES.listed) if DEVICES.listed else "",
+             "; Govee curtains at " + ", ".join(d.ip for d in DEVICES.all.values()) if DEVICES.all else "",
+             L.LIB, host, port), flush=True)
     ThreadingHTTPServer((host, port), Handler).serve_forever()
 
 

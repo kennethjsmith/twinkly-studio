@@ -16,7 +16,10 @@ import base64
 import json
 import math
 import os
+import re
+import socket
 import sys
+import time
 import uuid
 import urllib.request
 import urllib.error
@@ -35,6 +38,38 @@ MAX_FRAMES = 600           # keep movies small; device capacity is ~2700 frames
 
 class TwinklyError(Exception):
     pass
+
+
+def discover(also=(), timeout=1.5):
+    """Find Twinkly lights on the network: the addresses that answer a broadcast on UDP 5555. `also` are
+    addresses to ask directly; their /24 networks are asked too, because on a Mac the plain broadcast may leave by
+    the wrong network interface or not at all."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    found = set()
+    try:
+        for to in ["255.255.255.255"] + sorted({ip.rsplit(".", 1)[0] + ".255" for ip in also}) + list(also):
+            try:
+                s.sendto(b"\x01discover", (to, 5555))
+            except OSError:
+                pass
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            s.settimeout(max(0.01, end - time.monotonic()))
+            try:
+                data, (ip, _) = s.recvfrom(256)
+            except OSError:
+                break
+            if data[4:6] == b"OK":                          # 4 bytes of address, OK, then the name
+                found.add(ip)
+    finally:
+        s.close()
+    return sorted(found)
+
+
+def nice(name):
+    """'twinkly_dots' -> 'Twinkly Dots': names from the Twinkly app arrive with dashes or underscores for spaces."""
+    return " ".join(w[:1].upper() + w[1:] for w in re.split(r"[-_\s]+", name) if w)
 
 
 class Twinkly:
@@ -107,6 +142,17 @@ class Twinkly:
             self._order, self._spots = None, [((p["x"] - x0) / w, (y1 - p["y"]) / h) for p in pts]
         return self
 
+    def shape(self):
+        """'grid' (the 32x32 panels, pixel for pixel), 'map' (lights mapped with the Twinkly app's camera) or
+        'line' (never mapped: only the order along the string is known)."""
+        if self._order is None and self._spots is None:
+            self.read_layout()
+        return "grid" if self._order else "map" if self.mapped else "line"
+
+    def spots(self):
+        """(u, v) for each LED of mapped lights, from 0 to 1 across their extent, v = 0 at the top."""
+        return self._spots if self.shape() == "map" else None
+
     def led_order(self):
         """List where entry i is the (col,row) of LED i. row 0 = top."""
         if self._order is None and self._spots is None:
@@ -123,19 +169,20 @@ class Twinkly:
             out += bytes(px[col, row][:3])
         return bytes(out).translate(self._lut)
 
-    def encode_dots(self, img):
-        """32x32 RGB image -> one frame for lights that aren't the panel grid. Mapped, each LED shows the picture
-        where it hangs, softened a little (a few dozen LEDs can't show pixel art). Never mapped, LED i shows the
-        average of the i-th vertical stripe, first LED on the left."""
+    def dot_colors(self, img):
+        """32x32 RGB image -> the color of each LED of lights that aren't the panel grid, before gamma. Mapped,
+        each LED shows the picture where it hangs, softened a little (a few dozen LEDs can't show pixel art).
+        Never mapped, LED i shows the average of the i-th vertical stripe, first LED on the left."""
         n = len(self._spots)
         if self.mapped:
             side = max(8, min(GRID, round(2 * math.sqrt(n))))
             px = img.resize((side, side), Image.BOX).load()
-            out = b"".join(bytes(px[min(side - 1, int(u * side)), min(side - 1, int(v * side))][:3]) for u, v in self._spots)
-        else:
-            px = img.resize((n, 1), Image.BOX).load()
-            out = b"".join(bytes(px[i, 0][:3]) for i in range(n))
-        return out.translate(self._lut)
+            return b"".join(bytes(px[min(side - 1, int(u * side)), min(side - 1, int(v * side))][:3]) for u, v in self._spots)
+        px = img.resize((n, 1), Image.BOX).load()
+        return b"".join(bytes(px[i, 0][:3]) for i in range(n))
+
+    def encode_dots(self, img):
+        return self.dot_colors(img).translate(self._lut)
 
     def movie(self, seq):
         """Every frame in LED order, for whichever lights these are. Reads the layout afresh, so a map made in the
@@ -145,6 +192,13 @@ class Twinkly:
         return b"".join(enc(img) for img in seq)
 
     # ---- device actions ---------------------------------------------
+    def about(self):
+        """What the lights say about themselves, without a login: their name in the Twinkly app, product code,
+        number of LEDs and MAC address."""
+        g = self._call("/gestalt", auth=False, timeout=4)
+        return {"name": nice(g.get("device_name") or "") or "Twinkly lights", "product": g.get("product_code") or "",
+                "leds": g.get("number_of_led") or 0, "mac": (g.get("mac") or "").replace(":", "").lower()}
+
     def info(self):
         g = self._call("/gestalt", auth=False)
         return {"name": g.get("device_name"), "leds": g.get("number_of_led"), "fw": self._call("/fw/version").get("version"),
