@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+Twinkly Dots: set `dots_ip` and GIFs can be sent to the Dots. Each dot shows the GIF's color where it hangs, from the
+map made with the Twinkly app's camera; unmapped, the GIF plays as stripes along the string. The movie is stored on
+the Dots, so it keeps playing without the app, and only the app's own earlier movie is replaced. A Dots off / Dots on
+button switches them.
+
 ## 0.4.0
 Mood lights and Adaptive lamps moved out to the new Lights app, which now runs the lamps, the curtain's mood drift
 and the evening schedule. Twinkly Studio is back to GIFs: the panels, and the curtain as 20 color bars. The

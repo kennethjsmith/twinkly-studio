@@ -1,5 +1,5 @@
 name: Twinkly Studio
-version: "0.4.0"
+version: "0.5.0"
 slug: twinkly-studio
 description: Push pixel-art GIFs to Twinkly panels and control them from Home Assistant (self-hosted, local only)
 arch:
@@ -18,7 +18,9 @@ map:
     read_only: false  # the GIF library lives in share/twinkly-studio/library so you can also drop files in over Samba
 options:
   twinkly_ip: ""      # the panels' IP address: find it in the Twinkly app or your router
+  dots_ip: ""         # optional: Twinkly Dots (or other Twinkly lights), mapped with the Twinkly app's camera
   govee_ip: ""        # optional: a Govee Curtain Lights (H70B1) address; turn on LAN Control for it in the Govee app
 schema:
   twinkly_ip: str
+  dots_ip: str?
   govee_ip: str?

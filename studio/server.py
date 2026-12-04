@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Twinkly Studio web app: browse a GIF library, push to the Twinkly panels, control brightness/speed/power.
+"""Twinkly Studio web app: browse a GIF library, push to the Twinkly panels (or the Dots), control brightness/speed/power.
 
 Runs on the Mac for testing and inside Home Assistant as a local app (ingress, port 8099).
 All URLs in the page are relative, so it works behind Home Assistant's ingress path.
@@ -56,6 +56,7 @@ class Device:
 
 
 DEVICE = None
+DOTS = None               # Device for Twinkly Dots (any mapped Twinkly lights), or None when dots_ip isn't set
 CURTAIN = None            # G.Streamer for the Govee curtain, or None when govee_ip isn't set
 INFO_CACHE = {}
 
@@ -107,7 +108,7 @@ def seed_library():
 def status():
     st = T.load_state()
     out = {"online": False, "now": st.get("now"), "ip": DEVICE.ip,
-           "govee": {"ip": CURTAIN.dev.ip, "playing": CURTAIN.label} if CURTAIN else None}
+           "govee": {"ip": CURTAIN.dev.ip, "playing": CURTAIN.label} if CURTAIN else None, "dots": dots_status()}
     try:
         def q(t):
             return {"mode": t._call("/led/mode"), "bright": t._call("/led/out/brightness")}
@@ -121,12 +122,36 @@ def status():
     return out
 
 
-def play(body):
+def dots_status():
+    if not DOTS:
+        return None
+    out = {"ip": DOTS.ip, "online": False}
+    try:
+        def q(t):
+            return {"mode": t._call("/led/mode"), "layout": t._call("/led/layout/full")}
+        d = DOTS.run(q)
+        on = d["mode"].get("mode") != "off"
+        out.update(online=True, power=on, playing=d["mode"].get("name") if on else None,
+                   mapped=d["layout"].get("source") != "linear")
+    except Exception as e:
+        out["error"] = str(e)[:200]
+    return out
+
+
+def need_dots():
+    if not DOTS:
+        raise ValueError("no Dots address: set DOTS_IP (Mac) or dots_ip in the app's Configuration tab")
+    return DOTS
+
+
+def play(body, dots=False):
+    """Send a GIF to the panels, or to the Dots, where it always fills the space the dots cover."""
+    dev = need_dots() if dots else DEVICE
     full = safe_path(body["id"])
     speed = max(0.1, min(5.0, float(body.get("speed", 1.0))))
     gamma = max(1.0, min(3.5, float(body.get("gamma", 2.2))))
     sat = max(0.0, min(3.0, float(body.get("saturation", 1.0))))
-    fit = body.get("fit", "contain")
+    fit = "stretch" if dots else body.get("fit", "contain")
     frames = T.load_gif(full, fit if fit in ("contain", "stretch") else "contain")
     seq, fps = T.to_constant_rate(frames, speed)
     if sat != 1.0:
@@ -135,14 +160,15 @@ def play(body):
 
     def go(t):
         t.set_gamma(gamma)
-        data = b"".join(t.encode_frame(i) for i in seq)
+        data = t.movie(seq)
         st = T.load_state()
         r = t.push(data, len(seq), fps, name, owned=set(st.get("owned", [])))
         st["owned"] = [u for u in st.get("owned", []) if u not in r["removed"]] + [r["unique_id"]]
-        st["now"] = {"id": body["id"], "name": name, "device_name": name[:T.MAX_NAME].strip(), "speed": speed, "gamma": gamma, "saturation": sat, "fit": fit}
+        if not dots:                                      # "now" is what the panels show, for the preview
+            st["now"] = {"id": body["id"], "name": name, "device_name": name[:T.MAX_NAME].strip(), "speed": speed, "gamma": gamma, "saturation": sat, "fit": fit}
         T.save_state(st)
-        return {"ok": True, "frames": len(seq), "fps": fps}
-    return DEVICE.run(go)
+        return {"ok": True, "frames": len(seq), "fps": fps, "mapped": t.mapped}
+    return dev.run(go)
 
 
 def need_curtain():
@@ -285,6 +311,11 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw or b"{}")
             if path == "/api/play":
                 return self._send(200, play(body))
+            if path == "/api/dots/play":
+                return self._send(200, play(body, dots=True))
+            if path == "/api/dots/power":
+                need_dots().run(lambda t: t.set_mode("movie" if body.get("on") else "off"))
+                return self._send(200, {"ok": True})
             if path == "/api/govee/play":
                 return self._send(200, govee_play(body))
             if path == "/api/govee/power":
@@ -313,15 +344,17 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global DEVICE, CURTAIN
+    global DEVICE, DOTS, CURTAIN
     DEVICE = Device(twinkly_ip())
+    dip = option("dots_ip", "DOTS_IP")
+    DOTS = Device(dip) if dip else None
     gip = option("govee_ip", "GOVEE_IP")
     CURTAIN = G.Streamer(gip) if gip else None
     seed_library()
     host = os.environ.get("STUDIO_HOST", "127.0.0.1")       # Home Assistant's image sets 0.0.0.0 for ingress
     port = int(os.environ.get("STUDIO_PORT", "8099"))
-    print("Twinkly Studio: panels at %s, curtain at %s, library %s, listening on %s:%d"
-          % (DEVICE.ip or "(not set)", gip or "(not set)", L.LIB, host, port), flush=True)
+    print("Twinkly Studio: panels at %s, Dots at %s, curtain at %s, library %s, listening on %s:%d"
+          % (DEVICE.ip or "(not set)", dip or "(not set)", gip or "(not set)", L.LIB, host, port), flush=True)
     if not DEVICE.ip:
         print("warning: " + T.NO_IP, flush=True)
     ThreadingHTTPServer((host, port), Handler).serve_forever()

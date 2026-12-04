@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Twinkly Studio core: turn GIFs into Twinkly Squares movies and push them.
+"""Twinkly Studio core: turn GIFs into Twinkly movies and push them.
 
 The panels (TWQ064STW, 1024 LEDs) describe themselves as a 32x32 grid through
 /xled/v1/led/layout/full, so we map each LED index to a (column, row) from the
 device's own coordinates instead of assuming how the 16 squares are wired.
+Other Twinkly lights (Dots, strings) report the map made with the Twinkly app's
+camera there, and each LED takes the picture's color where it hangs.
 
-Set the panels' IP address in TWINKLY_IP (find it in the Twinkly app or your router).
+Set the lights' IP address in TWINKLY_IP (find it in the Twinkly app or your router).
 
 Usage (see README.md):  python -m studio.twinkly info | convert | push | list | delete | on | off | brightness | corner
 """
@@ -40,7 +42,8 @@ class Twinkly:
         self.ip = ip
         self.base = "http://%s/xled/v1" % ip
         self.token = None
-        self._order = None
+        self._order = self._spots = None    # panel grid: (col, row) per LED; other lights: (u, v) per LED
+        self.mapped = None                  # False for lights never mapped with the Twinkly app's camera
         self.set_gamma(2.2)
 
     def set_gamma(self, gamma):
@@ -84,17 +87,32 @@ class Twinkly:
         return self
 
     # ---- layout -----------------------------------------------------
-    def led_order(self):
-        """List where entry i is the (col,row) of LED i. row 0 = top."""
-        if self._order is None:
-            pts = self._call("/led/layout/full")["coordinates"]
-            xs = sorted({round(p["x"], 4) for p in pts})
-            ys = sorted({round(p["y"], 4) for p in pts}, reverse=True)   # y grows upward
-            if len(xs) != GRID or len(ys) != GRID:
-                raise TwinklyError("layout is %dx%d, expected %dx%d" % (len(xs), len(ys), GRID, GRID))
+    def read_layout(self):
+        """Where the LEDs are, as the device reports them. The panels describe a 32x32 grid: LED i at (col, row).
+        Other lights (Dots, strings) report the map made with the Twinkly app's camera, kept as (u, v) from 0 to 1
+        across the lights' own extent, v = 0 at the top. Never mapped, they report a made-up straight line
+        (source "linear"), so only the order along the string is known."""
+        lay = self._call("/led/layout/full")
+        pts = lay["coordinates"]
+        xs = sorted({round(p["x"], 4) for p in pts})
+        ys = sorted({round(p["y"], 4) for p in pts}, reverse=True)   # y grows upward
+        self.mapped = lay.get("source") != "linear"
+        if len(pts) == GRID * GRID and len(xs) == GRID and len(ys) == GRID:
             xi = {v: i for i, v in enumerate(xs)}
             yi = {v: i for i, v in enumerate(ys)}
-            self._order = [(xi[round(p["x"], 4)], yi[round(p["y"], 4)]) for p in pts]
+            self._order, self._spots = [(xi[round(p["x"], 4)], yi[round(p["y"], 4)]) for p in pts], None
+        else:
+            x0, y1 = min(p["x"] for p in pts), max(p["y"] for p in pts)
+            w, h = (max(p["x"] for p in pts) - x0) or 1, (y1 - min(p["y"] for p in pts)) or 1
+            self._order, self._spots = None, [((p["x"] - x0) / w, (y1 - p["y"]) / h) for p in pts]
+        return self
+
+    def led_order(self):
+        """List where entry i is the (col,row) of LED i. row 0 = top."""
+        if self._order is None and self._spots is None:
+            self.read_layout()
+        if self._order is None:
+            raise TwinklyError("these lights are %d LEDs, not the %dx%d panel grid" % (len(self._spots), GRID, GRID))
         return self._order
 
     def encode_frame(self, img):
@@ -104,6 +122,27 @@ class Twinkly:
         for col, row in self.led_order():
             out += bytes(px[col, row][:3])
         return bytes(out).translate(self._lut)
+
+    def encode_dots(self, img):
+        """32x32 RGB image -> one frame for lights that aren't the panel grid. Mapped, each LED shows the picture
+        where it hangs, softened a little (a few dozen LEDs can't show pixel art). Never mapped, LED i shows the
+        average of the i-th vertical stripe, first LED on the left."""
+        n = len(self._spots)
+        if self.mapped:
+            side = max(8, min(GRID, round(2 * math.sqrt(n))))
+            px = img.resize((side, side), Image.BOX).load()
+            out = b"".join(bytes(px[min(side - 1, int(u * side)), min(side - 1, int(v * side))][:3]) for u, v in self._spots)
+        else:
+            px = img.resize((n, 1), Image.BOX).load()
+            out = b"".join(bytes(px[i, 0][:3]) for i in range(n))
+        return out.translate(self._lut)
+
+    def movie(self, seq):
+        """Every frame in LED order, for whichever lights these are. Reads the layout afresh, so a map made in the
+        Twinkly app since the last movie counts."""
+        self.read_layout()
+        enc = self.encode_frame if self._order else self.encode_dots
+        return b"".join(enc(img) for img in seq)
 
     # ---- device actions ---------------------------------------------
     def info(self):
@@ -154,7 +193,7 @@ class Twinkly:
         removed = self.make_room(owned or set())
         uid = str(uuid.uuid4())
         r = self._call("/movies/new", {"name": name, "unique_id": uid, "descriptor_type": "rgb_raw",
-                                       "leds_per_frame": GRID * GRID, "frames_number": n_frames, "fps": fps})
+                                       "leds_per_frame": len(frames_bytes) // (3 * n_frames), "frames_number": n_frames, "fps": fps})
         self._call("/movies/full", raw=frames_bytes, timeout=60)
         if r.get("id") is not None:
             self._call("/movies/current", {"id": r["id"]})
@@ -292,7 +331,7 @@ def main():
             t.set_gamma(a.gamma)
             if a.saturation != 1.0:
                 seq = [ImageEnhance.Color(i).enhance(a.saturation) for i in seq]
-        data = b"".join(t.encode_frame(img) for img in seq)
+        data = t.movie(seq)
         print("pushing %r: %d frames @ %d fps, %d bytes" % (name, len(seq), fps, len(data)))
         st = load_state()
         r = t.push(data, len(seq), fps, name, owned=set(st["owned"]))

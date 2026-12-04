@@ -12,6 +12,13 @@ with a web page for your GIF library, power, brightness, speed and color.
 Not affiliated with Twinkly or Ledworks. It uses the panels' unofficial local API (documented by the
 [xled](https://github.com/scrool/xled) project), which a firmware update could change.
 
+## Twinkly Dots (optional)
+Set `DOTS_IP` (Mac) or `dots_ip` (Home Assistant) to a set of Twinkly Dots, and **Send to** offers them. Map them
+first with the Twinkly app's camera (the device, then Mapping): each dot then shows the GIF's color where it hangs,
+with the GIF stretched over the area the dots cover. Unmapped, a GIF plays as stripes along the string (dot 1 is
+the left edge, the last dot the right). The GIF is stored on the Dots like it is on the panels, so it keeps playing
+without this app. **Dots off** / **Dots on** switches them. Any other mapped Twinkly lights work the same way.
+
 ## Govee curtain (optional)
 Set `GOVEE_IP` (Mac) or `govee_ip` (Home Assistant) to a Govee Curtain Lights V1 (H70B1) with **LAN Control** turned
 on in the Govee app. A **Send to** menu then lets a tapped GIF go to the curtain. Over the network the curtain takes
@@ -50,7 +57,7 @@ After changing the code, bump `version` in `config.yaml` and add a `CHANGELOG.md
 and check for updates: Home Assistant only offers an update when the version changes.
 
 ## Files
-- `studio/twinkly.py`: talks to the panels and converts GIFs; also the command line tool
+- `studio/twinkly.py`: talks to the panels and Dots and converts GIFs; also the command line tool
 - `studio/server.py` + `studio/static/index.html`: the web app
 - `library/`: your GIFs, one folder per category. Only `samples/` is in git (see `library/README.md`)
 - `config.yaml`, `Dockerfile`: the Home Assistant packaging
@@ -62,6 +69,8 @@ and check for updates: Home Assistant only offers an update when the version cha
   and retry once on a 401.
 - Raw RGB looks washed out on LEDs; gamma 2.2 matches how the Twinkly phone app looks.
 - Removing and re-adding the lights in the Twinkly app wipes stored movies.
+- Lights never mapped with the Twinkly app's camera report a made-up straight line as their layout
+  (`"source": "linear"`); once mapped, the map is stored on the lights themselves.
 - Movie names longer than 15 characters are refused.
 
 ## License
