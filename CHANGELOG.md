@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+Adaptive lamps: a new button makes the Govee lamps follow the evening. They come on warm white 45 minutes before
+sunset and brighten as daylight goes, turn yellow half an hour after sunset, drift to orange, and are dim red an hour
+after `wind_down` (22:30 unless you change it). Sunset comes from the home's location in Home Assistant. A lamp you
+change yourself (Govee app, Mood lights) is left alone until the next evening; tap the button to take it back sooner.
+Uses the `mood_lamps` unless `adaptive_lamps` is set. The Mood lights button now also shows with lamps but no curtain.
+
 ## 0.2.0
 Govee Curtain Lights (H70B1): set `govee_ip` and GIFs can be sent to the curtain as 20 color bars, one per strand
 (that is all the curtain accepts over the network). New Mood lights button: a slow, warm, dim drift on the curtain,

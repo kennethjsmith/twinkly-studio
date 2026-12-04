@@ -1,5 +1,5 @@
 name: Twinkly Studio
-version: "0.2.0"
+version: "0.3.0"
 slug: twinkly-studio
 description: Push pixel-art GIFs to Twinkly panels and control them from Home Assistant (self-hosted, local only)
 arch:
@@ -13,6 +13,11 @@ ingress_port: 8099
 panel_icon: mdi:led-strip-variant
 panel_title: Twinkly Studio
 panel_admin: false   # let non-admin HA users see the sidebar panel
+homeassistant_api: true   # Adaptive lamps reads the home's location and time zone (for sunset), nothing else
+ports:
+  4002/udp: 4002          # Govee lamps answer status requests on this port; Adaptive lamps uses it to notice a lamp changed by hand
+ports_description:
+  4002/udp: Govee lamp status replies. Clear it if Home Assistant's own Govee integration needs the port.
 map:
   - type: share
     read_only: false  # the GIF library lives in share/twinkly-studio/library so you can also drop files in over Samba
@@ -20,7 +25,11 @@ options:
   twinkly_ip: ""      # the panels' IP address: find it in the Twinkly app or your router
   govee_ip: ""        # optional: a Govee Curtain Lights (H70B1) address; turn on LAN Control for it in the Govee app
   mood_lamps: ""      # optional: Govee lamp/bulb addresses (comma separated) that go red at 30% with Mood lights
+  adaptive_lamps: ""  # optional: lamps that follow the evening with Adaptive lamps; empty = the mood_lamps
+  wind_down: "22:30"  # Adaptive lamps: when the lamps should be red-orange and dimming; red an hour later
 schema:
   twinkly_ip: str
   govee_ip: str?
   mood_lamps: str?
+  adaptive_lamps: str?
+  wind_down: str?

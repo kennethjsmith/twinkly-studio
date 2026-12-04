@@ -4,6 +4,7 @@
 Runs on the Mac for testing and inside Home Assistant as a local app (ingress, port 8099).
 All URLs in the page are relative, so it works behind Home Assistant's ingress path.
 """
+import datetime as dt
 import json
 import mimetypes
 import os
@@ -11,11 +12,14 @@ import shutil
 import threading
 import time
 import urllib.parse
+import urllib.request
+import zoneinfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import io
 from PIL import Image, ImageEnhance
 
+from . import adaptive as A
 from . import govee as G
 from . import library_tools as L
 from . import twinkly as T
@@ -58,6 +62,7 @@ class Device:
 DEVICE = None
 CURTAIN = None            # G.Streamer for the Govee curtain, or None when govee_ip isn't set
 MOOD_LAMPS = []           # Govee lamps/bulbs that turn red with Mood lights
+ADAPTIVE = None           # A.Adaptive for the lamps that follow the evening, or None when there are none
 INFO_CACHE = {}
 
 
@@ -108,7 +113,8 @@ def seed_library():
 def status():
     st = T.load_state()
     out = {"online": False, "now": st.get("now"), "ip": DEVICE.ip,
-           "govee": {"ip": CURTAIN.dev.ip, "playing": CURTAIN.label} if CURTAIN else None}
+           "govee": {"ip": CURTAIN.dev.ip, "playing": CURTAIN.label} if CURTAIN else None,
+           "mood": bool(CURTAIN or MOOD_LAMPS), "adaptive": ADAPTIVE.status() if ADAPTIVE else None}
     try:
         def q(t):
             return {"mode": t._call("/led/mode"), "bright": t._call("/led/out/brightness")}
@@ -179,6 +185,8 @@ def mood(body):
         else:
             CURTAIN.stop()
             CURTAIN.dev.power(False)
+    if ADAPTIVE:
+        ADAPTIVE.pause(MOOD_LAMPS)                           # Mood lights wins for the rest of the evening
     for ip in MOOD_LAMPS:
         if on:
             G.mood_lamp(ip)
@@ -187,6 +195,44 @@ def mood(body):
     if not CURTAIN and not MOOD_LAMPS:
         raise ValueError("nothing to light: set govee_ip and/or mood_lamps")
     return {"ok": True}
+
+
+def where():
+    """(latitude, longitude, time zone) from Home Assistant when running there, else STUDIO_LAT / STUDIO_LON and
+    this computer's time zone. Latitude and longitude are None when nobody has said where the lamps are."""
+    lat = lon = None
+    tz = dt.datetime.now().astimezone().tzinfo
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if token:
+        try:
+            req = urllib.request.Request("http://supervisor/core/api/config", headers={"Authorization": "Bearer " + token})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                cfg = json.load(r)
+            lat, lon = float(cfg["latitude"]), float(cfg["longitude"])
+            tz = zoneinfo.ZoneInfo(cfg["time_zone"])
+        except Exception as e:
+            print("adaptive: couldn't read the home's location from Home Assistant (%s)" % str(e)[:120], flush=True)
+    try:
+        lat, lon = float(os.environ["STUDIO_LAT"]), float(os.environ["STUDIO_LON"])
+    except (KeyError, ValueError):
+        pass
+    return lat, lon, tz
+
+
+def clock(text, default):
+    try:
+        h, m = text.strip().split(":")
+        return max(0, min(23, int(h))), max(0, min(59, int(m)))
+    except (ValueError, AttributeError):
+        return default
+
+
+def adaptive_store():
+    def save(d):
+        st = T.load_state()
+        st["adaptive"] = d
+        T.save_state(st)
+    return (lambda: T.load_state().get("adaptive") or {}), save
 
 
 PREVIEW_CACHE = {}
@@ -311,6 +357,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, govee_play(body))
             if path == "/api/mood":
                 return self._send(200, mood(body))
+            if path == "/api/adaptive":
+                if not ADAPTIVE:
+                    raise ValueError("no lamps to adapt: set adaptive_lamps or mood_lamps (Mac: ADAPTIVE_LAMPS / MOOD_LAMPS)")
+                ADAPTIVE.set_enabled(bool(body.get("on")))
+                return self._send(200, {"ok": True, "adaptive": ADAPTIVE.status()})
             if path == "/api/govee/power":
                 c = need_curtain()
                 if not body.get("on"):
@@ -337,11 +388,19 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global DEVICE, CURTAIN, MOOD_LAMPS
+    global DEVICE, CURTAIN, MOOD_LAMPS, ADAPTIVE
     DEVICE = Device(twinkly_ip())
     gip = option("govee_ip", "GOVEE_IP")
     CURTAIN = G.Streamer(gip) if gip else None
     MOOD_LAMPS = [x.strip() for x in option("mood_lamps", "MOOD_LAMPS").replace(";", ",").split(",") if x.strip()]
+    lamps = [x.strip() for x in option("adaptive_lamps", "ADAPTIVE_LAMPS").replace(";", ",").split(",") if x.strip()] or MOOD_LAMPS
+    if lamps:
+        lat, lon, tz = where()
+        load, save = adaptive_store()
+        ADAPTIVE = A.Adaptive(lamps, tz, lat, lon, clock(option("wind_down", "WIND_DOWN"), (22, 30)), load, save)
+        ADAPTIVE.start()
+        print("Adaptive lamps %s: %s, %s" % (", ".join(lamps), "on" if ADAPTIVE.enabled else "off",
+              "sunset from the home's location" if lat is not None else "location unknown, assuming an 18:00 sunset"), flush=True)
     seed_library()
     host = os.environ.get("STUDIO_HOST", "127.0.0.1")       # Home Assistant's image sets 0.0.0.0 for ingress
     port = int(os.environ.get("STUDIO_PORT", "8099"))

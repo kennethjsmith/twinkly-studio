@@ -19,6 +19,7 @@ from PIL import Image
 
 STRANDS = 20
 PORT = 4003
+STATUS_PORT = 4002
 MAX_FPS = 20
 
 
@@ -39,6 +40,10 @@ class Govee:
     def color(self, r, g, b):
         self.cmd("colorwc", {"color": {"r": r, "g": g, "b": b}, "colorTemInKelvin": 0})
 
+    def kelvin(self, k):
+        """White at a color temperature (the H6006 bulb takes 2700-6500 and clamps the rest)."""
+        self.cmd("colorwc", {"color": {"r": 0, "g": 0, "b": 0}, "colorTemInKelvin": int(k)})
+
     def _razer(self, body):
         x = 0
         for v in body:
@@ -55,6 +60,45 @@ class Govee:
         for c in colors:
             body += [int(c[0]), int(c[1]), int(c[2])]
         self._razer(body)
+
+
+_STATUS = {"sock": None, "lock": threading.Lock()}
+
+
+def status(ips, timeout=1.5):
+    """Ask lamps for their state: {ip: {"onOff", "brightness", "color", "colorTemInKelvin"}} for those that answer.
+    Govee devices always answer to UDP port 4002, so that port must be free here (in Home Assistant it is mapped
+    in config.yaml). If it isn't, nothing answers and this returns {}."""
+    out = {}
+    with _STATUS["lock"]:
+        try:
+            if _STATUS["sock"] is None:
+                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                s.bind(("", STATUS_PORT))
+                _STATUS["sock"] = s
+            s = _STATUS["sock"]
+            s.settimeout(0)
+            try:
+                while True:                                 # drop answers left over from an earlier call
+                    s.recvfrom(4096)
+            except OSError:
+                pass
+            for ip in ips:
+                s.sendto(json.dumps({"msg": {"cmd": "devStatus", "data": {}}}).encode(), (ip, PORT))
+            end = time.monotonic() + timeout
+            while len(out) < len(ips) and time.monotonic() < end:
+                s.settimeout(max(0.05, end - time.monotonic()))
+                try:
+                    raw, addr = s.recvfrom(4096)
+                    msg = json.loads(raw).get("msg", {})
+                except (socket.timeout, ValueError):
+                    continue
+                if addr[0] in ips and msg.get("cmd") == "devStatus":
+                    out[addr[0]] = msg.get("data") or {}
+        except OSError:
+            pass
+    return out
 
 
 class Streamer:
