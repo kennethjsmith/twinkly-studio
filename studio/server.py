@@ -5,8 +5,13 @@ brightness and settings.
 Runs on a Mac and inside Home Assistant as a local app (ingress, port 8099). All URLs in the page are relative, so it
 works behind Home Assistant's ingress path. In Home Assistant the app shares the host's network (to find Twinkly
 lights by broadcast), so it answers only Home Assistant's own sidebar and the host itself.
+
+There is no login, so two more checks keep other websites out (a page anywhere can make the browser send requests
+to an address on your network): requests that change something must come from Studio's own page or from a program,
+never from another site's page; and outside Home Assistant the address asked for must be this computer's own.
 """
 import io
+import ipaddress
 import json
 import os
 import shutil
@@ -28,6 +33,8 @@ SEED = os.environ.get("STUDIO_SEED", "")
 MAX_UPLOAD = 20 * 1024 * 1024
 IN_HA = os.path.exists("/data/options.json")
 TRUSTED = ("127.0.0.1", "::1", "172.30.32.2")           # in Home Assistant: the host itself, and its ingress
+PAGE_HEADER = "X-Twinkly-Studio"                        # the page sends it with every request that changes something
+HOSTNAMES = {h.strip().lower() for h in os.environ.get("STUDIO_HOSTNAMES", "").split(",") if h.strip()}
 RESCAN = 300                                            # seconds between looks for Twinkly lights
 DEVICES = None
 STATE_LOCK = threading.Lock()
@@ -48,6 +55,52 @@ def option(key, env, default=""):
 
 def ips(text):
     return [x.strip() for x in str(text).replace(";", ",").split(",") if x.strip()]
+
+
+def host_name(value):
+    """'Studio.local:8099' -> 'studio.local', '[::1]:8099' -> '::1'."""
+    v = (value or "").strip().lower()
+    if v.startswith("["):
+        return v[1:].split("]")[0]
+    return v.rsplit(":", 1)[0] if v.count(":") == 1 else v
+
+
+def known_host(value):
+    """Is this Host header a name for this computer that no outside website can take? An address, localhost, a
+    name on the local network (studio.local, or without dots), or one listed in STUDIO_HOSTNAMES. Refusing other
+    names stops DNS rebinding: a site whose own name is made to point here, so the browser treats its page as ours."""
+    name = host_name(value)
+    if not name:
+        return False
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        pass
+    return name == "localhost" or "." not in name or name.endswith((".local", ".localhost")) or name in HOSTNAMES
+
+
+def own_request(headers):
+    """May this request change something? Yes from a program (the Lights app, a script): those send neither Origin
+    nor Sec-Fetch-Site, which a browser adds by itself to every POST. From a browser, only Studio's own page may:
+    it sends PAGE_HEADER, which the browser won't let another site's page add (that needs a permission request this
+    server never grants); failing that, the browser must say the page is ours (same-origin, and an Origin that is
+    the address the request was sent to, as seen here or by the proxy in front)."""
+    origin, site = headers.get("Origin"), headers.get("Sec-Fetch-Site")
+    if origin is None and site is None:
+        return True
+    if headers.get(PAGE_HEADER):
+        return True
+    if site not in (None, "same-origin"):
+        return False
+    if origin is None:
+        return True
+    asked = {h.strip().lower() for k in ("Host", "X-Forwarded-Host") for h in (headers.get(k) or "").split(",")}
+    try:
+        netloc = urllib.parse.urlsplit(origin).netloc.lower()
+    except ValueError:
+        return False
+    return bool(netloc) and netloc in asked
 
 
 def safe_path(rel):
@@ -273,12 +326,21 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def trusted(self):
-        return not IN_HA or self.client_address[0] in TRUSTED
+    def refused(self, changes=False):
+        """Why this request isn't answered (an error message), or None when it is."""
+        if IN_HA:
+            if self.client_address[0] not in TRUSTED:
+                return "open Twinkly Studio from the Home Assistant sidebar"
+        elif not known_host(self.headers.get("Host")):
+            return "open Twinkly Studio by this computer's own address (or list this name in STUDIO_HOSTNAMES)"
+        if changes and not own_request(self.headers):
+            return "this came from another website's page, not from Twinkly Studio"
+        return None
 
     def do_GET(self):
-        if not self.trusted():
-            return self._send(403, {"error": "open Twinkly Studio from the Home Assistant sidebar"})
+        no = self.refused()
+        if no:
+            return self._send(403, {"error": no})
         u = urllib.parse.urlparse(self.path)
         path = urllib.parse.unquote(u.path)
         try:
@@ -305,8 +367,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(500, {"error": str(e)[:300]})
 
     def do_POST(self):
-        if not self.trusted():
-            return self._send(403, {"error": "open Twinkly Studio from the Home Assistant sidebar"})
+        no = self.refused(changes=True)
+        if no:
+            return self._send(403, {"error": no})
         u = urllib.parse.urlparse(self.path)
         path = u.path
         try:
