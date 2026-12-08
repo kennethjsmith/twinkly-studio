@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2
+The curtain no longer blinks off for an instant every ten minutes while something plays on it. Studio used to remind
+it to keep streaming on a clock, and each reminder blanked it. If the Govee app or a voice assistant changes the
+curtain and it stops showing what Studio plays, press play again.
+
 ## 0.7.1
 Other websites can no longer make Studio do things. There is no login, and a page on any site can make your browser
 send requests to an address on your network, so a request that changes something (play, power, brightness, add or

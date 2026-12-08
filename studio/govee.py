@@ -85,7 +85,6 @@ class Streamer:
 
     def _run(self):
         t0 = time.monotonic()
-        last_on = 0
         try:
             while True:
                 with self.lock:
@@ -95,11 +94,10 @@ class Streamer:
                     break
                 now = time.monotonic()
                 # Anything else commanding the curtain (the Govee app, Google) drops it out of streaming, and it then
-                # ignores frames. Start streaming on every play, and remind it every ten minutes (each reminder
-                # blanks the curtain for an instant, so not more often).
-                if arm or now - last_on > 600:
+                # ignores frames until play is pressed again. "Start streaming" is said on every play and never on a
+                # clock: each time it blanks the curtain for an instant.
+                if arm:
                     self.dev.stream(True)
-                    last_on = now
                 self.dev.frame(src(now - t0))
                 time.sleep(1.0 / fps)
         except OSError:
