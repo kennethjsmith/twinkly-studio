@@ -62,7 +62,7 @@ class Requests(unittest.TestCase):
 
     # ---- programs: no browser headers
     def test_a_program_on_the_computer_is_answered(self):
-        self.assertChanged({})                              # the Lights app passes requests on like this
+        self.assertChanged({})                              # the Lume app passes requests on like this
 
     def test_the_lights_app_way_of_asking_still_works(self):
         import urllib.request
@@ -85,7 +85,7 @@ class Requests(unittest.TestCase):
             self.assertChanged({"Origin": "http://192.0.2.183:8123", "Sec-Fetch-Site": "same-origin"}, host="192.0.2.183:8123")
             # even if a proxy in between renames everything, the page's own header is enough
             self.assertChanged({"Origin": "https://home.example.net", "X-Twinkly-Studio": "1"}, host="172.30.32.1:8099")
-            self.assertChanged({})                          # the Lights app, on the same host
+            self.assertChanged({})                          # the Lume app, on the same host
 
     # ---- other websites' pages
     def test_another_sites_page_is_refused(self):

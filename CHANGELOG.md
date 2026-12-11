@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.3
+The Lights app is now called Lume, and Studio calls it that too. Before playing on the curtain, Studio still asks Lume
+to stop its Mood drift, at `LUME_URL` (which replaces `LIGHTS_URL`; the default, the same computer's port 8098, is
+unchanged).
+
 ## 0.7.2
 The curtain no longer blinks off for an instant every ten minutes while something plays on it. Studio used to remind
 it to keep streaming on a clock, and each reminder blanked it. If the Govee app or a voice assistant changes the

@@ -80,17 +80,17 @@ class TwinklyLights:
         return Image.frombytes("RGB", (len(self.t._spots), 1), self.t.dot_colors(img))
 
 
-LIGHTS = os.environ.get("LIGHTS_URL", "http://127.0.0.1:8098")
+LUME = os.environ.get("LUME_URL", "http://127.0.0.1:8098")
 
 
 def take_curtain(ip):
     """A curtain shows whatever was streamed to it last, so two programs streaming at once make it strobe between
-    them. Before streaming, ask the Lights app (which streams the Mood drift) to let go of this curtain."""
+    them. Before streaming, ask the Lume app (which streams the Mood drift) to let go of this curtain."""
     try:
-        req = urllib.request.Request(LIGHTS + "/api/yield", json.dumps({"ip": ip, "to": "Twinkly Studio"}).encode())
+        req = urllib.request.Request(LUME + "/api/yield", json.dumps({"ip": ip, "to": "Twinkly Studio"}).encode())
         urllib.request.urlopen(req, timeout=1.5).close()
     except Exception:
-        pass                                                # Lights isn't installed or isn't running: nothing to ask
+        pass                                                # Lume isn't installed or isn't running: nothing to ask
 
 
 class Curtain:

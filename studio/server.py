@@ -81,7 +81,7 @@ def known_host(value):
 
 
 def own_request(headers):
-    """May this request change something? Yes from a program (the Lights app, a script): those send neither Origin
+    """May this request change something? Yes from a program (the Lume app, a script): those send neither Origin
     nor Sec-Fetch-Site, which a browser adds by itself to every POST. From a browser, only Studio's own page may:
     it sends PAGE_HEADER, which the browser won't let another site's page add (that needs a permission request this
     server never grants); failing that, the browser must say the page is ours (same-origin, and an Origin that is
@@ -382,7 +382,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw or b"{}")
             if path == "/api/play":
                 return self._send(200, play(body))
-            if path == "/api/yield":                        # from the Lights app, before it streams to a curtain
+            if path == "/api/yield":                        # from the Lume app, before it streams to a curtain
                 for d in list(DEVICES.all.values()):
                     if d.kind == "curtain" and d.ip == body.get("ip"):
                         d.let_go()

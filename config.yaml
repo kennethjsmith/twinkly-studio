@@ -1,5 +1,5 @@
 name: Twinkly Studio
-version: "0.7.2"
+version: "0.7.3"
 slug: twinkly-studio
 description: Play pixel-art GIFs on Twinkly lights and Govee curtains, a tab for each light (self-hosted, local only)
 arch:
